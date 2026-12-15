@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configurateur de builds Warframe</title>
+  <meta name="claude:search" content="Configurateur de builds pour Warframe, en français : on choisit une Warframe ou une arme, on pose mods, polarités, Forma, arcanes, fragments d'Archonte, mods Riven et évolutions Incarnon, et les statistiques se recalculent. Interface sombre et dorée façon arsenal du jeu. Outil de fan, aussi appelé planificateur ou simulateur de build, avec un lien vers l'application Windows complète.">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/web.css">
+</head>
+<body>
+  <div class="sticky-top">
+    <header class="topbar web-top">
+      <div class="brand">
+        <span class="logo">◈</span>
+        <div>
+          <h1>Configurateur de builds <small class="app-ver">v2.69.0</small></h1>
+          <p class="muted">Warframe · outil de fan non officiel</p>
+        </div>
+      </div>
+      <div class="web-actions">
+        <span class="web-sync muted small" id="web-sync">Préparation…</span>
+        <!-- Exe sur GitHub (releases/latest = toujours la dernière version publiée ; garder le nom WarframeTracker.exe) -->
+        <a class="btn web-dl" href="https://github.com/NeptuneZT/warframe-tracker/releases/latest/download/WarframeTracker.exe" target="_blank" rel="noopener"
+          title="Application Windows complète (configurateur + suivi du compte), sans installation, environ 140 Mo. Hébergée sur GitHub.&#10;Windows peut avertir que l'application n'est pas signée : « Informations complémentaires » puis « Exécuter quand même »."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>Télécharger l'appli</a>
+        <button class="btn ghost" id="web-export">Exporter</button>
+        <label class="btn ghost">Importer<input type="file" id="web-import" accept="application/json,.json" hidden></label>
+      </div>
+    </header>
+    <nav class="tabs">
+      <button class="tab active" data-tab="builds">Configurations</button>
+      <button class="tab" data-tab="presets">Preset</button>
+    </nav>
+  </div>
+
+  <div class="scroller">
+    <main>
+      <section id="tab-builds" class="panel active">
+        <nav class="bd-cats" id="bd-cats"></nav>
+        <div class="bd">
+          <aside class="bd-items">
+            <input class="bd-search" id="bd-item-search" type="search" placeholder="Rechercher (français ou anglais)">
+            <div class="bd-item-list" id="bd-item-list"></div>
+          </aside>
+          <section class="bd-main" id="bd-main"></section>
+          <aside class="bd-filters" id="bd-filters"></aside>
+          <section class="bd-mods">
+            <div class="bd-mods-head">
+              <input class="bd-search" id="bd-mod-search" type="search" placeholder="Rechercher un mod : nom ou effet (ex : feu, fire, critique)">
+              <span class="muted small" id="bd-mod-count"></span>
+            </div>
+            <div class="bd-mod-list" id="bd-mod-list"></div>
+          </section>
+        </div>
+      </section>
+      <section id="tab-presets" class="panel"></section>
+    </main>
+    <footer class="muted small web-foot">
+      Outil de fan non officiel, sans lien avec Digital Extremes. Images et noms du jeu : © Digital Extremes.
+      Évolutions Incarnon, familles Riven et valeurs des pouvoirs : <a href="https://wiki.warframe.com">wiki.warframe.com</a> (CC BY-SA).
+      Données des mods : warframe-public-export-plus, @wfcd/items.
+    </footer>
+  </div>
+
+  <div class="web-load" id="web-load">
+    <div class="web-load-box">
+      <span class="logo">◈</span>
+      <p id="web-load-text">Chargement du configurateur…</p>
+    </div>
+  </div>
+
+  <script src="js/tooltip.js"></script>
+  <script src="js/dialog.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/builder-data.js"></script>
+  <script src="js/co-data.js"></script>
+  <script src="js/ability-data.js"></script>
+  <script src="js/riven-data.js"></script>
+  <script src="js/incarnon-data.js"></script>
+  <script src="js/extra-data.js"></script>
+  <script src="js/preset-ids.js"></script>
+  <script src="js/atlas.js"></script>
+  <script src="js/changelog-data.js"></script>
+  <script src="js/changelog.js"></script>
+  <script src="js/web.js"></script>
+</body>
+</html>

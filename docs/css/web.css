@@ -1,0 +1,26 @@
+/* Version web du configurateur (claude.ai) : en-tête réduit, sauvegarde, écran de chargement des images.
+   Le reste du style vient de css/style.css, identique à l'application. */
+.web-top { padding: 10px 20px; -webkit-app-region: no-drag; }
+.web-top h1 { font-size: 1.1rem; }
+.web-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.web-actions .btn { padding: 6px 14px; font-size: .88rem; cursor: pointer; }
+.web-sync { max-width: 340px; text-align: right; line-height: 1.3; }
+.web-sync.ok { color: var(--ok); }
+.web-sync.warn { color: #e0b06c; }
+.bd { height: calc(100vh - 185px); }
+.pr { height: calc(100vh - 135px); }
+.web-foot { padding: 8px 20px 14px; text-align: center; line-height: 1.5; }
+
+.web-load { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(13, 15, 20, .94); }
+.web-load[hidden] { display: none; }
+.web-load-box { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.web-load-box .logo { font-size: 2.4rem; }
+.web-load-box p { margin: 0; color: var(--muted); }
+
+/* Fenêtre « Exporter » quand le téléchargement n'est pas proposé : texte à copier */
+.web-copy { width: min(560px, 90vw); height: 220px; background: var(--bg2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 7px; padding: 8px; font: 12px/1.4 Consolas, monospace; resize: vertical; }
+
+/* Bouton « Télécharger l'appli » (lien vers la dernière version sur GitHub) */
+.web-dl { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+.web-dl svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
