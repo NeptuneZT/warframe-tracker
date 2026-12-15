@@ -1914,6 +1914,7 @@
           <option value="name" ${ui.sort === 'name' ? 'selected' : ''}>Nom</option>
           <option value="drain" ${ui.sort === 'drain' ? 'selected' : ''}>Coût</option>
           <option value="rarity" ${ui.sort === 'rarity' ? 'selected' : ''}>Rareté</option>
+          ${dpsSortOk(it) ? `<option value="dps" ${ui.sort === 'dps' ? 'selected' : ''}>Gain de DPS</option>` : ''}
         </select></label>
       ${(() => {
         // Ensembles qui ont au moins un mod pour cet équipement : choix = liste des mods de l'ensemble
@@ -1933,6 +1934,8 @@
   }
 
   const RAR = { L: 0, R: 1, U: 2, C: 3 };
+  // Tri « Gain de DPS » : armes seulement (les % de dpsGains). Warframe / Archwing : tri par nom, le choix reste gardé.
+  const dpsSortOk = (it) => !!it && it.cat !== 'warframe' && it.cat !== 'archwing';
   // Contenu d'une carte entière (zoom au survol, et liste des mods étirée) : image, nom, effets, ensemble, équipement, rang
   const listDrain = (m) => ({ v: m.d < 0 ? -(Math.abs(m.d) + m.m) : m.d + m.m });
   function zoomHtml(m, rank, drain, nSet) {
@@ -1979,6 +1982,11 @@
         (() => { const o = setf ? B.mods.filter((m) => m.set === setf && !anyFit(it, m)) : [];
           return o.length ? `<span class="bd-set-other"> · sur un autre équipement : ${o.map((m) => esc(m.f)).join(', ')}</span>` : ''; })();
     const gains = dpsGains(it, b, [...list, ...rivLib(it).map((rv) => MOD.get(rivId(it, rv.id))).filter(Boolean)]);
+    // Gain de DPS : du plus fort au plus faible ; sans % (déjà posé, sans effet sur le DPS) à la fin, par nom
+    if (ui.sort === 'dps' && dpsSortOk(it)) {
+      const g = (m) => { const x = gains.get(m.u); return x && Math.abs(x.p) >= 0.05 ? x.p : null; };
+      list.sort((a, b2) => { const x = g(a), y = g(b2); return (x == null) - (y == null) || (y ?? 0) - (x ?? 0) || a.f.localeCompare(b2.f, 'fr'); });
+    }
     // Carte Riven en tête (armes qui acceptent un Riven) : saisie à la main, puis posée comme un mod
     // Riven de la bibliothèque de l'arme, puis case d'ajout
     const showRiv = rivType(it) && !(tslot && tslot.kind !== 'normal');
