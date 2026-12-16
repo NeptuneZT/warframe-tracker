@@ -1185,3 +1185,51 @@ img.broken { visibility: hidden; }
 .cl-list ul { margin: 0; padding-left: 18px; }
 .cl-list li { margin: 4px 0; font-size: .88rem; line-height: 1.45; color: #c9cede; }
 .cl-list li b { color: var(--text); margin-right: 4px; padding: 0 6px; border-radius: 4px; background: var(--bg2); border: 1px solid var(--line); font-size: .74rem; font-weight: 600; }
+/* Onglet Ressources : liste à gauche, fiche à droite, chacune avec son ascenseur */
+.rs { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 16px; height: calc(100vh - 215px); min-height: 360px; }
+.rs-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.rs-cat { background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; font: inherit; font-size: .87rem; }
+.rs-list { flex: 1; min-height: 0; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
+.rs-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-left: 3px solid transparent; border-radius: 6px; color: var(--text); font: inherit; padding: 5px 8px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 46px; }
+.rs-item:hover { background: var(--bg2); }
+.rs-item.active { background: var(--bg2); border-left-color: var(--gold); }
+.rs-item.active .rs-fr { color: var(--gold); }
+.rs-ico { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
+.rs-names { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.rs-en { font-size: .78rem; color: var(--muted); }
+.rs-group { font-size: .8rem; color: var(--gold); padding: 10px 8px 4px; }
+.rs-none { padding: 10px; }
+.rs-main { overflow-y: auto; min-height: 0; }
+.rs-main h3 { margin: 20px 0 8px; }
+.rs-back { margin-bottom: 12px; }
+.rs-head { display: flex; gap: 16px; align-items: center; }
+.rs-head h2 { font-size: 1.4rem; margin: 0 0 6px; }
+.rs-pic { width: 64px; height: 64px; object-fit: contain; flex-shrink: 0; }
+.rs-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+a.task-btn { text-decoration: none; }
+.rs-where { background: var(--bg2); border-radius: 8px; padding: 12px 14px; margin-top: 16px; }
+.rs-where h3 { margin: 0 0 6px; }
+.rs-where p { margin: 0; }
+.rs-where .rs-tip { margin-top: 8px; color: var(--muted); }
+.rs-tip b { color: var(--ok); font-weight: 600; margin-right: 4px; }
+.rs-old { font-size: .75rem; font-weight: 500; color: var(--danger); border: 1px solid var(--danger); border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+.rs-parts { display: flex; flex-wrap: wrap; gap: 8px; }
+.rs-part { display: flex; align-items: center; gap: 8px; min-height: 42px; background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font: inherit; font-size: .9rem; padding: 4px 10px; cursor: pointer; }
+.rs-part:hover { border-color: var(--gold); }
+.rs-part.off { cursor: default; border-color: var(--line); }
+.rs-part b, .rs-uses b { color: var(--gold); font-variant-numeric: tabular-nums; }
+.rs-drops { width: 100%; max-width: 760px; border-collapse: collapse; font-size: .9rem; }
+.rs-drops td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.rs-drops td + td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rs-drops td:last-child { color: var(--gold); }
+.rs-uses { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 20px; font-size: .9rem; }
+.rs-uses li { border-bottom: 1px solid var(--line); padding: 2px 0; }
+.rs-use { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 5px; color: var(--text); font: inherit; padding: 4px 8px; cursor: pointer; }
+.rs-use:hover { background: var(--bg2); }
+.rs-use[aria-pressed=true] { background: rgba(212,178,106,.16); box-shadow: inset 3px 0 0 var(--gold); }
+.rs-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; margin-bottom: 6px; font-size: .9rem; }
+.rs-pick b { color: var(--gold); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.rs-lore { margin: 20px 0 0; font-style: italic; }
+.rs-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.rs-sum { margin-left: auto; font-size: .9rem; font-weight: 400; color: var(--text); }
+.rs-sum b { color: var(--gold); font-variant-numeric: tabular-nums; }
