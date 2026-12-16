@@ -33,14 +33,22 @@ WF.storage = (function () {
     try {
       const raw = localStorage.getItem(KEY);
       if (!raw) return defaults();
-      const parsed = JSON.parse(raw);
-      const d = defaults();
-      return { ...d, ...parsed, profile: { ...d.profile, ...parsed.profile }, periods: { ...d.periods, ...parsed.periods },
-        reputation: { ...d.reputation, ...parsed.reputation } };
+      return complete(JSON.parse(raw));
     } catch (e) {
       console.warn('Lecture du stockage impossible', e);
       return defaults();
     }
+  }
+
+  // Sauvegarde lue → état complet : parties absentes ou d'un mauvais type = valeurs par défaut
+  function complete(p) {
+    const d = defaults(), isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+    const out = { ...d, ...p };
+    for (const [k, v] of Object.entries(d)) if (Array.isArray(v) ? !Array.isArray(out[k]) : !isObj(out[k])) out[k] = v;
+    for (const k of ['profile', 'periods', 'reputation']) out[k] = { ...d[k], ...out[k] };
+    for (const c of ['weekly', 'daily']) if (!isObj(out.periods[c]) || !isObj(out.periods[c].progress)) out.periods[c] = d.periods[c];
+    for (const k of ['ranks', 'standing', 'today']) if (!isObj(out.reputation[k])) out.reputation[k] = {};
+    return out;
   }
 
   function save() {
@@ -93,6 +101,9 @@ WF.storage = (function () {
     getKeyed(key) { return state.keyed[key]?.value || 0; },
     setKeyed(key, value, expiry) { state.keyed[key] = { value, expiry }; save(); },
     exportJSON() { return JSON.stringify(state, null, 2); },
-    importJSON(text) { const p = JSON.parse(text); state = { ...defaults(), ...p }; save(); },
+    // Sauvegarde complète de l'appli (et non un export de builds de la page web)
+    isFull: (p) => !!p && typeof p === 'object' && !!p.periods && !!p.profile,
+    replaceAll(p) { state = complete(p); save(); },
+    reload() { state = load(); },   // page web : modifié dans un autre onglet
   };
 })();

@@ -185,6 +185,16 @@
   const save0 = S.save;
   S.save = () => { save0(); schedule(); };
 
+  // Page ouverte dans plusieurs onglets : builds enregistrés dans un autre onglet repris tout de suite ici, sinon le prochain
+  // enregistrement de celui-ci les effacerait (pageshow : page remise en avant par le bouton Précédent du navigateur)
+  const fromOther = () => { S.reload(); WF.builderRefresh?.(); };
+  window.addEventListener('storage', (e) => { if (e.key === 'wftracker:v1' || e.key === null) fromOther(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) fromOther(); });
+  // Sécurité en plus : retour sur cet onglet (mis en veille par le navigateur…) = relecture si l'enregistrement a changé
+  const recheck = () => { const raw = localStorage.getItem('wftracker:v1'); if (raw && raw !== JSON.stringify(S.state)) fromOther(); };
+  document.addEventListener('visibilitychange', recheck);
+  window.addEventListener('focus', recheck);
+
   async function startSync() {
     status('Connexion au compte…');
     const db = window.claude?.use ? await window.claude.use('db') : null;
@@ -252,19 +262,11 @@
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    const bad = (m) => WF.dialog.alert(m, { title: 'Importer', error: true });
     let o;
-    try { o = JSON.parse(await f.text()); } catch (err) { return WF.dialog.alert('Ce fichier n\'est pas un fichier JSON lisible.', { title: 'Importer', error: true }); }
-    const n = Object.keys(o.builds || {}).length + Object.keys(o.buildSlots || {}).length;
-    if (!n && !Object.keys(o.rivens || {}).length) return WF.dialog.alert('Aucun build trouvé dans ce fichier.', { title: 'Importer', error: true });
-    const ok = await WF.dialog.confirm('Les builds du fichier remplacent ceux du même équipement ici (les autres sont gardés). Continuer ?',
-      { title: 'Importer des builds', ok: 'Importer' });
-    if (!ok) return;
-    const st = S.state;
-    for (const p of PARTS) st[p] = { ...(st[p] || {}), ...(o[p] || {}) };
-    // Fichier de l'appli de bureau d'avant les familles Riven : rangement converti par builder.js
-    if (Object.keys(o.rivens || {}).some((k) => k.startsWith('/'))) st.fixes = { ...(st.fixes || {}), rivFam: false };
-    S.save();
-    WF.builderRefresh?.();
+    try { o = JSON.parse(await f.text()); } catch (err) { return bad('Ce fichier n\'est pas un fichier JSON lisible.'); }
+    if (!WF.importBuilds?.has(o)) return bad('Aucun build, Riven ou preset trouvé dans ce fichier.');
+    return WF.importBuilds.ask(o);   // ajout sans rien remplacer (js/import.js)
   });
 
   // ---------- Onglets Configurations / Preset ----------
@@ -279,8 +281,8 @@
   sc.src = 'js/builder.js';
   sc.onload = () => {
     load.hidden = true;
-    const pr = document.createElement('script'); pr.src = 'js/presets.js'; pr.onload = pr.onerror = startSync;   // onglet Preset
-    document.body.appendChild(pr);
+    const add = (src, next) => { const x = document.createElement('script'); x.src = src; x.onload = x.onerror = next; document.body.appendChild(x); };
+    add('js/presets.js', () => add('js/import.js', startSync));   // onglet Preset, import de fichiers
   };
   sc.onerror = () => { txt.textContent = 'Le configurateur n\'a pas pu être chargé.'; };
   document.body.appendChild(sc);

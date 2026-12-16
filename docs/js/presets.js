@@ -366,12 +366,29 @@
     if (r.skipped) WF.dialog.alert(`Preset importé, mais ${r.skipped} élément${r.skipped > 1 ? 's' : ''} inconnu${r.skipped > 1 ? 's' : ''} de cette version ${r.skipped > 1 ? 'ont été ignorés' : 'a été ignoré'} (version différente ?).`, { title: 'Importer un preset' });
   }
 
+  // Presets d'un fichier (import.js) : ajoutés ; identique = ignoré, même identifiant mais contenu différent = nouveau preset
+  function importAll(src) {
+    const out = { added: 0, same: 0, bad: 0 };
+    const clean = (p) => { try { return cleanPreset(p).p; } catch (e) { return { name: txt(p?.name, 60) || 'Preset importé', note: txt(p?.note, 600), parts: { exalted: [] }, riv: {} }; } };
+    const key = (p) => JSON.stringify([p.name, p.note, p.parts, p.riv]);
+    const have = new Set(list().map((p) => key(clean(p))));
+    for (const [id, p0] of Object.entries(src)) {
+      if (!p0 || typeof p0 !== 'object' || Array.isArray(p0)) { out.bad++; continue; }
+      const p = clean(p0);
+      if (have.has(key(p))) { out.same++; continue; }
+      p.id = /^[\w-]{1,40}$/.test(id) && !Object.hasOwn(all(), id) ? id : uid();
+      p.at = Number.isFinite(p0.at) ? p0.at : Date.now();
+      all()[p.id] = p; have.add(key(p)); out.added++;
+    }
+    return out;
+  }
+
   // ---------- Affichage ----------
   const n0 = (v) => Math.round(v).toLocaleString('fr-FR');
   function statRows(it, b) {
     const secs = A.computeStats(it, b) || [];
     const pick = (sec, names) => (sec?.rows || []).filter((r) => names.includes(r[0])).map((r) => [r[0], r[3] === '%' ? `${A.fnum(r[2])} %` : r[3] === 'x' ? `${A.fnum(r[2])}x` : r[3] === 0 ? n0(r[2]) : A.fnum(r[2])]);
-    if (it.cat === 'warframe') return pick(secs[0], ['Santé', 'Boucliers', 'Armure', 'Énergie', 'Puissance', 'Durée', 'Efficacité', 'Portée']);
+    if (it.cat === 'warframe') return pick(secs[0], ['Santé', 'Boucliers', 'Armure', 'Énergie', 'Durée', 'Efficacité', 'Portée', 'Puissance']);
     const main = secs.find((s) => s.title === 'Dégâts');
     return [...pick(secs[0], ['Dégâts par seconde', 'DPS avec rechargement']), ...(secs.dps?.inc ? [['DPS Forme Incarnon', n0(secs.dps.inc)]] : []),
       ...pick(main, ['Chances de critique', 'Dégâts critiques', 'Statut'])];
@@ -504,14 +521,18 @@
   root.addEventListener('change', (e) => {
     const p = all()[cur];
     if (!p) return;
-    if (e.target.matches('[data-pr-name]')) { p.name = e.target.value.trim().slice(0, 60) || 'Preset'; S.save(); render(); }
+    if (e.target.matches('[data-pr-name]')) { 
+      // Pas de redessin ici : il ferait perdre le clic en cours (bouton remplacé entre l'appui et le relâchement)
+      p.name = e.target.value = e.target.value.trim().slice(0, 60) || 'Preset'; S.save();
+      const el = root.querySelector('.pr-item.active strong'); if (el) el.textContent = p.name;
+    }
     if (e.target.matches('[data-pr-note]')) { p.note = e.target.value.slice(0, 600); S.save(); }
   });
 
   WF.presets = {
     get open() { return panel.classList.contains('active'); },
     refresh: render,
-    encode, decode,
+    encode, decode, importAll,
   };
   document.querySelector('.tab[data-tab="presets"]').addEventListener('click', () => setTimeout(render, 0));   // après l'affichage du panneau
   render();

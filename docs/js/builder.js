@@ -231,7 +231,8 @@
 
   // Dégâts d'une attaque : physiques modifiés, puis éléments combinés dans l'ordre des mods (éléments innés en dernier)
   function attackDamage(base, sum, elems, pg) {
-    const pc = (k) => 1 + (sum[k] || 0) / 100;
+    const pc = (k) => Math.max(0, 1 + (sum[k] || 0) / 100);   // gros malus (Riven) : jamais moins de 0
+    const base00 = base;
     // Bonus élémentaire (Kuva / Tenet / Coda) : % des dégâts de base ajouté comme élément inné (combiné en dernier)
     if (pg) { const t = Object.values(base).reduce((a, v) => a + v, 0); base = { ...base, [pg.k]: (base[pg.k] || 0) + t * pg.v / 100 }; }
     const mult = pc('dmg');
@@ -250,7 +251,9 @@
     }
     if (pending) out[pending] = (out[pending] || 0) + amt[pending];
     const total = Object.values(out).reduce((a, v) => a + v, 0);
-    return { out, total, baseTotal };
+    // unit : total sans les bonus de Dégâts (Surcharge d'État additive, coTotal)
+    const unit = mult > 0 ? total / mult : sum.dmg ? attackDamage(base00, { ...sum, dmg: 0 }, elems, pg).total : total;
+    return { out, total, baseTotal, unit };
   }
 
   // Nom français d'une attaque (données : nom anglais)
@@ -463,8 +466,7 @@
     if (c.m === 'none' || !co.pct || !n) return d.total;
     const x = co.pct / 100 * n * c.p / 100;
     if (c.m === 'mul') return d.total * (1 + x);
-    const dm = 1 + (sum.dmg || 0) / 100;
-    return d.total * (dm + x) / dm;
+    return d.unit * Math.max(0, 1 + (sum.dmg || 0) / 100 + x);
   }
 
   // ---------- Bonus élémentaire des armes Kuva / Tenet / Coda (25 à 60 %, Valence) ----------
@@ -481,7 +483,8 @@
     const bs = it.bs;
     if (!bs) return null;
     const { sum, elems } = modEffects(it, b, aim);
-    const pc = (k) => 1 + (sum[k] || 0) / 100;
+    const pc = (k) => Math.max(k === 'rl' ? 0.01 : 0, 1 + (sum[k] || 0) / 100);   // gros malus (Riven) : jamais moins de 0
+    const cdOf = (a) => Math.max(Math.min(1, a.cd), a.cd * pc('cd'));               // un critique ne fait pas moins qu'un coup normal
 
     if (it.cat === 'warframe' || it.cat === 'archwing') {
       const t = frameTotals(it, b);
@@ -498,10 +501,11 @@
           ['Armure', bs.ar, fl(t.ar), 0, false, '', tp.ar],
           ['Énergie', bs.en, fl(t.en), 0, false, '', tp.en],
           [it.cat === 'archwing' ? 'Vitesse de vol' : 'Vitesse de sprint', bs.spd, t.spd, 2],
-          ['Puissance', 100, t.str, '%'],
+          // Ordre de l'arsenal du jeu (demande de l'utilisateur)
           ['Durée', 100, t.dur, '%'],
           ['Efficacité', 100, t.eff, '%'],
           ['Portée', 100, t.rng, '%'],
+          ['Puissance', 100, t.str, '%'],
         ],
       }];
       secs.arcs = t.extra;
@@ -529,7 +533,7 @@
     const scOf = (a) => a.sc * pc('sc') + (a.scF || 0);
     const critRows = (a) => [
       ['Chances de critique', a._o.cc * 100, ccOf(a) * 100, '%'],
-      ['Dégâts critiques', a._o.cd, a.cd * pc('cd'), 'x'],
+      ['Dégâts critiques', a._o.cd, cdOf(a), 'x'],
       ['Statut', a._o.sc * 100, scOf(a) * 100, '%'],
     ];
     const sections = [];
@@ -540,7 +544,7 @@
     const coF = md.total ? coTotal(md, coOf(it, main), co, coN, sum) / md.total : 1; // facteur sur l'attaque principale
 
     if (melee) {
-      const dps = (d, a, f) => d * (1 + ccOf(a) * (a.cd * pc('cd') - 1)) * f;
+      const dps = (d, a, f) => d * (1 + ccOf(a) * (cdOf(a) - 1)) * f;
       sections.dps.main = dps(md.total * coF, main, bs.fr * pc('fr'));
       sections.push({ title: 'Mêlée', rows: [
         ['Vitesse d\'attaque', bs.fr, bs.fr * pc('fr'), 2],
@@ -558,8 +562,8 @@
       ] });
     } else {
       const fr = bs.fr * pc('fr'), ms = (bs.ms || 1) * pc('ms');
-      const mag = Math.round((bs.mag + bMag) * pc('mag')), rl = bs.rl / pc('rl');
-      const burst = (d, a, f, m) => d * m * (1 + ccOf(a) * (a.cd * pc('cd') - 1)) * f;
+      const mag = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))), rl = bs.rl / pc('rl');
+      const burst = (d, a, f, m) => d * m * (1 + ccOf(a) * (cdOf(a) - 1)) * f;
       const b0 = base0 * (bs.ms || 1) * (1 + o.cc * (o.cd - 1)) * bs.fr;
       const b1 = burst(md.total * coF, main, fr, ms);
       const rows = [['Cadence de tir', bs.fr, fr, 2], ['Multitir', bs.ms || 1, ms, 2]];
@@ -595,7 +599,7 @@
         for (const x of atks.filter((y) => same.has(y.n))) {
           const dx = attackDamage(x.dmg, sum, elems, pg);
           i0 += Object.values(x._o.dmg).reduce((p, v) => p + v, 0) * ms0(x) * (1 + x._o.cc * (x._o.cd - 1)) * x._o.spd;
-          i1 += coTotal(dx, coOf(it, x), co, coN, sum) * ms0(x) * pc('ms') * (1 + ccOf(x) * (x.cd * pc('cd') - 1)) * x.spd * pc('fr');
+          i1 += coTotal(dx, coOf(it, x), co, coN, sum) * ms0(x) * pc('ms') * (1 + ccOf(x) * (cdOf(x) - 1)) * x.spd * pc('fr');
           if (x !== a) aoe = true;
         }
         rows.unshift(['Cadence de tir', a._o.spd, a.spd * pc('fr'), 2], ['Multitir', ms0(a), ms0(a) * pc('ms'), 2],
@@ -709,62 +713,85 @@
   }
 
   // ---------- Formatage automatique : polarités qui font tenir la configuration avec le moins de Forma ----------
-  // Les polarités d'origine peuvent changer de place (comme en jeu) ; une polarité d'origine inutile reste sur un emplacement
-  // (vide de préférence) sauf si une Forma la remplace. Pas d'Omni ; Forma Umbra seulement si la configuration ne tient pas sans, ou si ce build en a déjà.
+  // Les polarités d'origine peuvent changer de place (comme en jeu, Aura et Exilus compris, Posture à part) ; une polarité d'origine
+  // inutile reste sur un emplacement (le sien ou un vide de préférence) sauf si une Forma la remplace. Pas d'Omni ; Forma Umbra seulement
+  // si la configuration ne tient pas sans, ou si ce build en a déjà. À égalité : le plus de polarités restées à leur place.
   function bestFormat(it, b) {
     const slots = slotsOf(it), cap0 = it.cap * (b.potato === false ? 1 : 2);
-    const cost = (m, r, p, kind) => drainOf(m, r, p, kind).v;
-    const normal = slots.filter((s) => s.kind === 'normal');
-    const placed = normal.map((s) => { const e = b.mods[s.k], m = e && MOD.get(e.id); return m ? { s, m, r: e.r } : null; }).filter(Boolean);
-    const empty = normal.filter((s) => !placed.some((x) => x.s === s));
-    const innate = normal.map((s) => s.pol).filter(Boolean);
-    const umbHave = normal.filter((s) => polOf(b, s) === 'umbra' && s.pol !== 'umbra').length;
-    // Emplacements spéciaux : polarité d'origine ou celle du mod
+    const modAt = (s) => { const e = b.mods[s.k], m = e && MOD.get(e.id); return m ? { s, m, r: e.r } : null; };
+    const cost = (x, p) => drainOf(x.m, x.r, p, x.s.kind).v;
+    const can = (p, s) => p !== 'umbra' || s.kind === 'normal';
+    const swap = slots.filter((s) => s.kind !== 'stance');
+    const placed = swap.map(modAt).filter(Boolean);
+    const empty = swap.filter((s) => !modAt(s));
+    const innate = swap.map((s) => s.pol).filter(Boolean);
+    const umbHave = swap.filter((s) => polOf(b, s) === 'umbra').length - innate.filter((p) => p === 'umbra').length;
+    // Posture : polarité d'origine ou celle du mod
     let spec = [{ f: 0, u: 0, pol: {} }];
-    for (const s of slots.filter((x) => x.kind !== 'normal')) {
-      const e = b.mods[s.k], m = e && MOD.get(e.id);
-      const base = m ? cost(m, e.r, s.pol, s.kind) : 0;
-      const want = m && m.p && m.p !== s.pol ? (m.p === 'universal' ? (s.pol ? '' : 'madurai') : m.p) : '';
-      const umb = want === 'umbra';
-      spec = spec.flatMap((x) => [{ ...x, u: x.u + base, pol: { ...x.pol, [s.k]: s.pol } },
-        ...(want && !umb ? [{ ...x, f: x.f + 1, u: x.u + cost(m, e.r, want, s.kind), pol: { ...x.pol, [s.k]: want } }] : [])]);
+    for (const s of slots.filter((x) => x.kind === 'stance')) {
+      const x = modAt(s), want = x && x.m.p && x.m.p !== 'universal' && x.m.p !== s.pol ? x.m.p : '';
+      spec = [{ f: 0, u: x ? cost(x, s.pol) : 0, pol: { [s.k]: s.pol } }, ...(want && want !== 'umbra' ? [{ f: 1, u: cost(x, want), pol: { [s.k]: want } }] : [])];
     }
+    // Choix des n polarités d'origine gardées parmi celles qui restent (choix équivalents essayés une seule fois)
+    const picks = (pool, n) => {
+      const out = new Map(), go = (i, cur) => {
+        if (cur.length === n) { out.set(cur.join(), cur); return; }
+        for (let j = i; j <= pool.length - (n - cur.length); j++) go(j + 1, [...cur, pool[j]]);
+      };
+      go(0, []);
+      return [...out.values()];
+    };
     let best = null;
     for (let mask = 0; mask < 1 << placed.length; mask++) {
-      const pool = [...innate]; let f = 0, umbra = 0, u = 0, bad = false;
-      const pol = {}, rest = [];
+      const pool = [...innate].sort(), pol0 = {}, rest = [], wild = [];
+      let bad = false;
+      const put = (x, p) => { const j = pool.indexOf(p); if (j >= 0) pool.splice(j, 1); pol0[x.s.k] = p; return j >= 0; };
+      let f = 0;
       for (let i = 0; i < placed.length && !bad; i++) {
-        const x = placed[i];
-        if (!(mask >> i & 1)) { rest.push(x); continue; }
-        const p = x.m.p;
-        if (!p || p === 'universal') { bad = true; break; }
-        const j = pool.indexOf(p);
-        if (j >= 0) pool.splice(j, 1); else { f++; if (p === 'umbra') { umbra++; if (it.cat !== 'warframe') bad = true; } }
-        pol[x.s.k] = p; u += cost(x.m, x.r, p, 'normal');
+        const x = placed[i], p = x.m.p;
+        if (!(mask >> i & 1)) rest.push(x);
+        else if (p === 'universal') wild.push(x);   // n'importe quelle polarité lui convient
+        else if (!p || !can(p, x.s)) bad = true;
+        else if (!put(x, p)) { f++; if (p === 'umbra' && it.cat !== 'warframe') bad = true; }
       }
       if (bad) continue;
-      // Polarités d'origine restantes : écrasées par les Forma posées, puis rangées sur les vides, puis sur le mod le moins pénalisé
-      const left = pool.slice(0, Math.max(0, pool.length - f));
-      const free = [...empty];
-      for (const s of [...free]) { const j = left.indexOf(s.pol); if (s.pol && j >= 0) { left.splice(j, 1); pol[s.k] = s.pol; free.splice(free.indexOf(s), 1); } }
-      while (left.length && free.length) pol[free.shift().k] = left.pop();
-      for (const p of left) {
-        let bi = -1, bd = Infinity;
-        rest.forEach((x, i) => { if (pol[x.s.k]) return; const d = cost(x.m, x.r, p, 'normal') - cost(x.m, x.r, '', 'normal'); if (d < bd) { bd = d; bi = i; } });
-        if (bi >= 0) pol[rest[bi].s.k] = p;
-      }
-      for (const x of rest) u += cost(x.m, x.r, pol[x.s.k] || '', 'normal');
-      for (const sp of spec) {
-        const leftCap = cap0 - u - sp.u, ok = leftCap >= 0;
-        const c = { ok, umbra, more: Math.max(0, umbra - umbHave), f: f + sp.f, left: leftCap, pol: { ...pol, ...sp.pol } };
-        const better = !best || (c.ok !== best.ok ? c.ok : !c.ok ? c.left > best.left || (c.left === best.left && c.f < best.f)
-          : c.more !== best.more ? c.more < best.more : c.f !== best.f ? c.f < best.f : c.left > best.left);
-        if (better) best = c;
+      for (const x of wild) { const p = pool.includes(x.s.pol) ? x.s.pol : pool.find((q) => can(q, x.s)); if (p) put(x, p); else { f++; pol0[x.s.k] = 'madurai'; } }
+      // Polarités d'origine restantes : écrasées par les Forma posées, puis à leur place, sur les vides, sur le mod le moins pénalisé
+      for (const keep of picks(pool, Math.max(0, pool.length - f))) {
+        const pol = { ...pol0 }, left = [...keep], free = [...empty];
+        const drop = (s) => { const j = left.indexOf(s.pol); if (!s.pol || j < 0) return false; left.splice(j, 1); pol[s.k] = s.pol; return true; };
+        for (const s of [...free]) if (drop(s)) free.splice(free.indexOf(s), 1);
+        const more = left.filter((p) => { const i = free.findIndex((s) => can(p, s)); if (i < 0) return true; pol[free.splice(i, 1)[0].k] = p; return false; });
+        // Plus de vide : sur les mods non assortis, au total le moins pénalisant (0,01 : préférence pour la place d'origine)
+        if (more.length) {
+          const val = (x, p) => cost(x, p) - cost(x, '') - (x.s.pol === p ? 0.01 : 0);
+          let st = new Map([[0, { v: 0, at: [] }]]);
+          for (const p of more) {
+            const nx = new Map();
+            for (const [used, c] of st) rest.forEach((x, i) => {
+              if (used >> i & 1 || !can(p, x.s)) return;
+              const k = used | 1 << i, v = c.v + val(x, p);
+              if (!nx.has(k) || v < nx.get(k).v) nx.set(k, { v, at: [...c.at, i] });
+            });
+            st = nx;
+          }
+          const b1 = [...st.values()].sort((a, c) => a.v - c.v)[0];
+          b1?.at.forEach((i, n) => { pol[rest[i].s.k] = more[n]; });
+        }
+        const u = placed.reduce((n, x) => n + cost(x, pol[x.s.k] || ''), 0);
+        const kept = swap.filter((s) => (pol[s.k] || '') === s.pol).length;
+        const umbra = Math.max(0, Object.values(pol).filter((p) => p === 'umbra').length - innate.filter((p) => p === 'umbra').length);
+        for (const sp of spec) {
+          const leftCap = cap0 - u - sp.u, all = { ...pol, ...sp.pol }, out = {};
+          for (const s of slots) { const p = all[s.k] || ''; if (p !== (s.pol || '')) out[s.k] = p; }
+          const c = { ok: leftCap >= 0, umbra, more: Math.max(0, umbra - umbHave), f: formaSlots(it, { pol: out }).size, left: leftCap, kept, pol: out };
+          const order = (x) => (x.ok ? [1, -x.more, -x.f, x.left, x.kept] : [0, x.left, -x.f, x.kept, 0]);
+          const a = order(c), z = best && order(best), i = z ? a.findIndex((v, n) => v !== z[n]) : -1;
+          if (!best || (i >= 0 && a[i] > z[i])) best = c;
+        }
       }
     }
-    const out = {};
-    for (const s of slots) { const p = best.pol[s.k] || ''; if (p !== (s.pol || '')) out[s.k] = p; }
-    return { ...best, pol: out };
+    return best;
   }
   async function autoFormat(it) {
     const b = getBuild(it);
@@ -1375,27 +1402,26 @@
     const total = total0 + bonus;
     return { total, used, left: total - used };
   }
-  // Emplacements qui ont demandé une Forma. Les polarités d'origine de l'équipement (it.pol) sont mises de côté :
-  // une polarité d'origine retrouvée sur n'importe quel emplacement normal ne coûte rien, même si elle a changé de place
-  // (ex. Koumei : Madurai + Naramon d'origine ; un Naramon dans la configuration finale est gratuit).
-  // Aura, Exilus et Posture gardent leur propre polarité. Un emplacement sans polarité ne coûte rien.
+  // Emplacements qui ont demandé une Forma (nombre = taille). Les polarités d'origine (Aura et Exilus compris, règle de
+  // l'utilisateur du 16/12/2026) forment un stock : retrouvées sur n'importe quel emplacement, elles ne coûtent rien. Une Forma change
+  // une polarité en une autre, en ajoute une ou en retire une : nombre = le plus grand entre polarités ajoutées et polarités disparues.
+  // Posture à part : le jeu ne permet pas de l'échanger (wiki Polarity).
   function formaSlots(it, b) {
-    const out = new Set();
-    const normal = [];
+    const out = new Set(), swap = [];
     for (const s of slotsOf(it)) {
-      if (s.kind === 'normal') normal.push(s);
-      else if (polOf(b, s) !== s.pol && polOf(b, s)) out.add(s.k);
+      if (s.kind !== 'stance') swap.push(s);
+      else if (polOf(b, s) !== s.pol) out.add(s.k);
     }
-    const pool = normal.map((s) => s.pol).filter(Boolean);
-    const free = new Set();
+    const pool = swap.map((s) => s.pol).filter(Boolean);
     const take = (p) => { const i = pool.indexOf(p); if (i < 0) return false; pool.splice(i, 1); return true; };
-    // D'abord les polarités restées à leur place, puis celles déplacées
-    for (const s of normal) if (polOf(b, s) && polOf(b, s) === s.pol && take(s.pol)) free.add(s.k);
-    for (const s of normal) {
-      const p = polOf(b, s);
-      if (!p || free.has(s.k)) continue;
-      if (take(p)) free.add(s.k); else out.add(s.k);
-    }
+    // D'abord les polarités restées à leur place, puis celles déplacées ; les autres sont ajoutées
+    const moved = swap.filter((s) => polOf(b, s) && !(polOf(b, s) === s.pol && take(s.pol)));
+    const added = moved.filter((s) => !take(polOf(b, s)));
+    for (const s of added) out.add(s.k);
+    // Polarités disparues en plus : emplacements vidés (d'abord ceux dont la polarité n'est nulle part ailleurs)
+    let n = pool.length - added.length;
+    const bare = swap.filter((s) => s.pol && !polOf(b, s));
+    for (const s of [...bare.filter((x) => pool.includes(x.pol)), ...bare]) if (n > 0 && !out.has(s.k)) { out.add(s.k); n--; }
     return out;
   }
 
@@ -1873,7 +1899,7 @@
           <button class="bd-fav ${isFav(it.u) ? 'on' : ''}" data-fav="${esc(it.u)}" title="${isFav(it.u) ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${starSvg('wf-star', isFav(it.u))}</button>
           ${img(P.item(it.img), 'bd-title-img')}
           <div><h2>${esc(it.f)}</h2>${it.f !== it.n ? `<span class="muted small">${esc(it.n)}</span>` : ''}${linksHtml(it)}</div>
-          <div class="bd-forma ${forma ? '' : 'none'}" title="Forma utilisés (polarités modifiées)">${FORMA}<strong>${forma}</strong></div>
+          <div class="bd-forma ${forma ? '' : 'none'}" title="Forma utilisés : polarités ajoutées, changées ou retirées. Déplacer une polarité d'origine (Aura et Exilus compris) ne coûte rien.">${FORMA}<strong>${forma}</strong></div>
           ${buildsHtml(it)}
         </div>
         <div></div>
@@ -2547,10 +2573,14 @@
     const lib = editLib(it);
     let rv = id && lib.find((x) => x.id === id);
     if (!rv) { rv = { id: Date.now().toString(36) }; lib.push(rv); }
+    const r0 = rv.r;
     Object.assign(rv, { n: f.n, p: f.p, c: f.c, r: f.r, st: f.st.filter((x) => x.s && x.v).map((x) => ({ k: x.s.k, v: x.v })) });
     // Déjà posé dans ce build : son rang suit la saisie
     const b = builds()[it.u];
     if (b) for (const x of Object.values(b.mods)) if (x.id === rivId(it, rv.id)) x.r = f.r;
+    // Autres builds et armes de la famille : pareil, sauf rang baissé exprès (différent de l'ancien rang du Riven)
+    for (const o of [...Object.values(builds()), ...Object.values(S.state.buildSlots || {}).flatMap((s) => s.saved || [])])
+      for (const x of Object.values(o?.mods || {})) if (x.id === rivId(it, rv.id) && x.r === r0) x.r = f.r;
     closePop();
     commit(it);
   }
@@ -2643,6 +2673,13 @@
   window.addEventListener('resize', closePop);
   document.querySelector('.scroller')?.addEventListener('scroll', closePop);
 
+  // Redessin demandé par un champ quitté : si un clic est en cours, on attend sa fin (sinon le bouton visé disparaît sous lui)
+  let mouseDown = false;
+  const mouseUp = [];
+  document.addEventListener('pointerdown', () => { mouseDown = true; }, true);
+  for (const t of ['pointerup', 'pointercancel', 'dragend']) document.addEventListener(t, () => { mouseDown = false; mouseUp.splice(0).forEach((f) => setTimeout(f, 0)); }, true);
+  const afterClick = (f) => { if (mouseDown) mouseUp.push(f); else f(); };
+
   // ---------- Événements ----------
   const tab = $('#tab-builds');
   // Image manquante sur le CDN : on la masque
@@ -2692,7 +2729,7 @@
       inp.value = slotState(it).names[j] || '';
       bs.replaceWith(inp); inp.focus(); inp.select();
       let done = false;
-      const end = (ok) => { if (done) return; done = true; if (ok) renameBuild(it, j, inp.value); renderMain(); };
+      const end = (ok) => { if (done) return; done = true; if (ok) renameBuild(it, j, inp.value); afterClick(() => { if (inp.isConnected) renderMain(); }); };
       inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') end(true); else if (ev.key === 'Escape') { ev.stopPropagation(); end(false); } });
       inp.addEventListener('blur', () => end(true));
       return;
@@ -2849,7 +2886,7 @@
       const it = current(); const b = editBuild(it);
       const k = $('#bd-pg-el').value, v = Math.min(PG_MAX, Math.max(PG_MIN, Math.round((Number(String($('#bd-pg-v').value).replace(',', '.')) || PG_MAX) * 10) / 10));
       if (k) b.pg = { k, v }; else delete b.pg;
-      commit(it);
+      S.save(); afterClick(() => commit(it));
     }
   });
 
@@ -3078,9 +3115,61 @@
   applyModH(); paintView();
   new ResizeObserver(checkModFull).observe(modList);
 
+  // Remise en forme de l'état enregistré (fichier importé abîmé ou piégé) : seuls les champs d'un mauvais type sont retirés,
+  // un état normal n'est pas modifié. Sans cela, un seul build abîmé empêchait le configurateur de démarrer.
+  function fixState() {
+    const st = S.state, isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+    const map = (k, f) => { if (st[k] == null) return; if (!isObj(st[k])) { st[k] = {}; return; } for (const [u, v] of Object.entries(st[k])) if (!f(v)) delete st[k][u]; };
+    const fixB = (b) => {
+      if (!isObj(b)) return false;
+      for (const k of ['mods', 'pol']) if (!isObj(b[k])) b[k] = {};
+      for (const k of ['arc', 'sh']) if (!Array.isArray(b[k])) b[k] = [];
+      for (const k of ['inc', 'incOn', 'hel', 'pg']) if (k in b && !isObj(b[k])) delete b[k];
+      if ('arcOn' in b && !Array.isArray(b.arcOn)) delete b.arcOn;
+      for (const [k, e] of Object.entries(b.mods)) {
+        if (!isObj(e) || typeof e.id !== 'string') { delete b.mods[k]; continue; }
+        const mx = MOD.get(e.id)?.m ?? 10;
+        if (!Number.isInteger(e.r) || e.r < 0 || e.r > mx) e.r = Number.isFinite(e.r) ? Math.min(mx, Math.max(0, Math.round(e.r))) : mx;
+      }
+      for (const [k, v] of Object.entries(b.pol)) if (v !== '' && !Object.hasOwn(POL, v)) delete b.pol[k];
+      b.sh.forEach((x, i) => { if (x && !SHARD.has(isObj(x) ? x.c : x)) b.sh[i] = null; });
+      if (b.hel && (!AB.abilities[b.hel.u] || ![0, 1, 2, 3].includes(b.hel.k))) delete b.hel;
+      if (b.pg && (!PG_EL.includes(b.pg.k) || !Number.isFinite(b.pg.v))) delete b.pg;
+      if ('coN' in b && !Number.isFinite(b.coN)) delete b.coN;
+      return true;
+    };
+    const fixR = (rv) => {
+      if (!isObj(rv)) return false;
+      for (const [k, d] of [['c', 18], ['r', 8]]) if (k in rv && !Number.isFinite(rv[k])) rv[k] = d;
+      rv.st = (Array.isArray(rv.st) ? rv.st : []).filter((x) => isObj(x) && typeof x.k === 'string' && Number.isFinite(x.v));
+      for (const k of ['n', 'p']) if (k in rv && typeof rv[k] !== 'string') rv[k] = '';
+      return true;
+    };
+    map('builds', fixB);
+    map('buildSlots', (s) => {
+      if (!isObj(s)) return false;
+      if (!Number.isInteger(s.cur) || s.cur < 0 || s.cur >= MAX_BUILDS) s.cur = 0;
+      s.names = (Array.isArray(s.names) ? s.names : []).map((n) => (typeof n === 'string' ? n : ''));
+      s.saved = (Array.isArray(s.saved) ? s.saved : []).map((b) => (fixB(b) ? b : null));
+      if ('n' in s && !Number.isInteger(s.n)) delete s.n;
+      return true;
+    });
+    map('rivens', (l) => { if (!Array.isArray(l)) return false; for (let i = l.length - 1; i >= 0; i--) if (!fixR(l[i]) || typeof l[i].id !== 'string') l.splice(i, 1); return true; });
+    map('builderFavs', (v) => v === true);
+    map('presets', (p) => {
+      if (!isObj(p) || typeof p.id !== 'string' || !isObj(p.parts)) return false;
+      for (const k of ['name', 'note']) if (typeof p[k] !== 'string') p[k] = '';
+      const okP = (x) => isObj(x) && typeof x.u === 'string' && fixB(x.b);
+      for (const [k, x] of Object.entries(p.parts)) if (k === 'exalted') p.parts.exalted = Array.isArray(x) ? x.filter(okP) : []; else if (!okP(x)) delete p.parts[k];
+      if (!isObj(p.riv)) p.riv = {};
+      for (const [k, x] of Object.entries(p.riv)) if (!isObj(x) || !fixR(x.rv)) delete p.riv[k];
+      return true;
+    });
+  }
+  fixState();
   render();
-  // Version web : builds rechargés depuis le compte claude.ai → redessin complet
-  WF.builderRefresh = () => { closePop(); hideZoom(); render(); WF.presets?.refresh(); };
+  // Builds changés ailleurs (import, autre onglet de la page web, compte claude.ai) → redessin complet
+  WF.builderRefresh = () => { fixState(); closePop(); hideZoom(); render(); WF.presets?.refresh(); };
   // Accès pour l'onglet Preset (presets.js)
   WF.builderApi = { S, B, AB, INC, ITEM, MOD, ARC, CATS, POL, PG_EL, COND, SHARD, SETS, P, img, polSvg, pips, FORMA, nbOf, addBuild, MAX_BUILDS, fnum, shardText, shardBonus, shardAt, colorOf,
     slotsOf, arcaneSlots, arcTip, modText, setMult, setCounts, condAimOnly, capacity, formaSlots, drainOf, polOf, computeStats, builds, slotState, editSlots, buildLabel,
