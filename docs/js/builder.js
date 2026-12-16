@@ -2392,7 +2392,8 @@
     let best = null, bs = 0;
     for (const s of rivStats(it)) {
       const lw = ocrWords(String(s.t || s.l).replace('|val|', ''));
-      const inter = lw.filter((x) => w.some((y) => lev1(x, y))).length;
+      // Mot exact un peu mieux noté qu'un mot à une lettre près : « Critiques » seul = Dégâts Critiques, pas Chances de Critique
+      const inter = lw.reduce((n, x) => n + (w.includes(x) ? 1 : w.some((y) => lev1(x, y)) ? 0.95 : 0), 0);
       if (!inter) continue;
       const sc = inter - 0.3 * (lw.length - inter) - 0.1 * (w.length - inter);
       if (sc > bs) { bs = sc; best = s; }
@@ -2414,14 +2415,17 @@
     const vs = all.filter((o) => o.seq.length === L);
     if (vs.length < 2) return null;
     const st = [];
+    const vote = (vk, x) => { if (x.v == null) return; const key = (x.x ? 'x' : x.neg ? '-' : '+') + x.v; vk[key] = (vk[key] || 0) + 1 + (/\./.test(x.v) ? 10 : 0); };
     for (let i = 0; i < L; i++) {
       const sk = {}, vk = {};
       for (const o of vs) {
         const x = o.seq[i];
-        if (x.s) sk[x.s.k] = (sk[x.s.k] || 0) + 1;
-        if (x.v != null) { const key = (x.x ? 'x' : x.neg ? '-' : '+') + x.v; vk[key] = (vk[key] || 0) + 1 + (/\./.test(x.v) ? 10 : 0); }
+        if (x.s) sk[x.s.k] = (sk[x.s.k] || 0) + (rivFull(it, x.label) ? 10 : 1);   // libellé lu en entier prioritaire
+        vote(vk, x);
       }
       const k = Object.entries(sk).sort((a, b) => b[1] - a[1])[0]?.[0];
+      // Valeur absente de toutes ces variantes : prise dans une variante plus courte (où une autre ligne manque), même stat
+      if (k && !Object.keys(vk).length) for (const o of all) for (const x of o.seq) if (x.s?.k === k && rivFull(it, x.label)) vote(vk, x);
       const vv = Object.entries(vk).sort((a, b) => b[1] - a[1])[0]?.[0];
       const s = k && rivStats(it).find((y) => y.k === k);
       if (!s || !vv) continue;
@@ -2521,7 +2525,8 @@
       const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
       if (top && top[1] > (cnt[r.n] || 0)) r.n = top[0];
       const mg = rivMerge(it, all);   // une stat dont valeur et libellé ne sont lus que dans des variantes différentes
-      if (mg && mg.length > r.st.length) { r.st = mg; r.rank = rivGuessRank(mg); r.miss = []; }
+      const mr = mg && rivGuessRank(mg);
+      if (mg && (mg.length > r.st.length || mg.length === r.st.length && mr.n > r.rank.n)) { r.st = mg; r.rank = mr; r.miss = []; }
       rivOcrFix(all, r);
       if (r.n) $('#bd-riv-n').value = r.n;
       const r0 = Number($('#bd-riv-r').value) || 0;
