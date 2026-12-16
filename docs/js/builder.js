@@ -2332,8 +2332,7 @@
   // rang ne sont pas lus (à vérifier dans la fenêtre).
   // Variantes envoyées à l'OCR (il saute parfois une valeur selon la taille du texte ; image ≤ 2 600 px) :
   // carte recadrée = image entière ×1, ×1,5, ×2 ; capture d'écran entière = morceaux de 1 000 px ×2 et de 2 400 px ×1.
-  async function rivVariants(blob) {
-    const bmp = await createImageBitmap(blob);
+  async function rivVariants(bmp) {
     const W = bmp.width, H = bmp.height, MAX = 2600;
     // Texte → noir : « max » = canal le plus clair > 160 (texte clair sur la carte sombre) ;
     // « min » = les trois canaux > 170, blanc seulement (carte posée sur le fond violet clair de l'écran Mods)
@@ -2367,6 +2366,77 @@
     };
     tiles(1000, 2, 'gray'); tiles(1000, 2, 'min'); tiles(1000, 2, 'max'); tiles(2400, 1, 'gray');
     return out.slice(0, 40);
+  }
+  // Seconde lecture (carte recadrée) : l'OCR saute souvent un nombre quand il lit toute la carte (« +52,9 % » devant « de Zoom »),
+  // mais le lit bien quand il est seul. 1re passe : carte ×2 en dégradé, qui donne la place des libellés ; 2e : la zone à gauche
+  // de chaque libellé, découpée et lue avec plusieurs réglages ; valeur retenue = la plus lue. Retour : lignes complétées.
+  const RIV_STRIP = [['soft', 40], ['soft', 56], ['soft', 72], ['gray', 56], ['gray', 72], ['max', 40], ['max', 56], ['soft', 56, 3], ['soft', 72, 3], ['gray', 56, 3], ['gray', 72, 3], ['max', 56, 3]];
+  // Ligne entière absente (icône de « Feu »…) : trou entre deux lignes, relu sur toute la largeur, icônes colorées effacées ou non
+  const RIV_HOLE = [['nosat', 24], ['nosat', 32], ['nosat', 40], ['nosat', 56], ['nosat', 72], ['soft', 32], ['soft', 56], ['gray', 40]];
+  function rivFilter(c, g, mode) {
+    const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+    for (let i = 0; i < p.length; i += 4) {
+      const mx = Math.max(p[i], p[i + 1], p[i + 2]), mn = Math.min(p[i], p[i + 1], p[i + 2]);
+      p[i] = p[i + 1] = p[i + 2] = mode === 'gray' ? 255 - mn : mode === 'max' ? (mx > 160 ? 0 : 255) : mode === 'nosat' ? (mx > 160 && mx - mn < 100 ? 0 : 255) : 255 - Math.max(0, Math.min(255, (mx - 70) * 255 / 130));
+      p[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+  }
+  function rivStripVal(lines) {   // nombre lu dans une zone découpée : [signe + valeur, poids]
+    const t = lines.join(' ; ').replace(/o(?=[,.]\d)/gi, '0').replace(/(\d)\s+(?=[\d,.])/g, '$1').replace(/([,.])\s+(\d)/g, '$1$2');
+    let m = t.match(/([+\-−–x×])\s?(\d{1,3})[.,](\d)/i);
+    if (m) return [m[1] + m[2] + ',' + m[3], 2];
+    m = t.match(/([+\-−–])\s?(\d{1,3})\s?(?:%|0\/0)/);
+    return m ? [m[1] + m[2], 1] : null;
+  }
+  async function rivSecondPass(bmp) {
+    const W = bmp.width, H = bmp.height;
+    if (Math.max(W, H) > 1400) return null;
+    const sc = Math.min(2, 2600 / Math.max(W, H));
+    const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; return [c, g]; };
+    const [c0, g0] = cv(W * sc, H * sc); g0.drawImage(bmp, 0, 0, c0.width, c0.height); rivFilter(c0, g0, 'soft');
+    const first = await window.wfLive.ocrRiven([c0.toDataURL('image/png')]);
+    const rows = first.variants?.[0] || [];
+    const zones = [], ims = [];
+    const add = (zone, y, w, hh, strips) => {
+      zones.push({ ...zone, at: ims.length, n: strips.length });
+      for (const [mode, h, rep = 1] of strips) {
+        const z = h / hh, [s, sg] = cv(w * z, hh * 1.5 * z);
+        sg.drawImage(bmp, 0, y - hh * 0.25, w, hh * 1.5, 0, 0, s.width, s.height); rivFilter(s, sg, mode);
+        const [c, g] = cv(s.width + 80, s.height * rep + 80); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        for (let j = 0; j < rep; j++) g.drawImage(s, 40, 40 + j * s.height);
+        ims.push(c.toDataURL('image/png'));
+      }
+    };
+    const box = rows.map((l) => { const y = Math.min(...l.w.map((q) => q.y)) / sc; return { y, h: Math.max(...l.w.map((q) => q.y + q.h)) / sc - y }; });
+    const hs = box.map((b) => b.h).sort((p, q) => p - q), hmed = hs[Math.floor(hs.length / 2)] || 0;   // hauteur courante d'une ligne
+    rows.forEach((l, i) => {
+      if (!l.w.length || /^(PM|MR|RM)\b/i.test(l.t) || zones.length >= 10) return;
+      const k = l.w.findIndex((q) => /[a-zà-ÿ]{2}/i.test(q.t) && !/\d/.test(q.t));
+      if (k < 0) return;
+      const hh = Math.max(...l.w.map((q) => q.h)) / sc, w = l.w[k].x / sc - 2;
+      if (w >= hh) add({ i, rest: l.w.slice(k).map((q) => q.t).join(' ') }, box[i].y, w, hh, RIV_STRIP);
+      const d = i + 1 < rows.length ? box[i + 1].y - box[i].y : 0;
+      if (d > hmed * 1.9 && d < hmed * 3) add({ i, hole: true }, box[i].y + d / 2, W, hmed, RIV_HOLE);
+    });
+    if (!zones.length) return null;
+    const res = await window.wfLive.ocrRiven(ims);
+    if (!res.variants) return null;
+    const best = (cnt) => Object.entries(cnt).sort((p, q) => q[1] - p[1])[0];
+    const out = rows.map((l) => [l.t]);
+    for (const z of zones) {
+      const cnt = {}, lab = {};
+      for (let j = 0; j < z.n; j++) {
+        const ls = (res.variants[z.at + j] || []).map((l) => l.t);
+        const v = rivStripVal(ls); if (v) cnt[v[0]] = (cnt[v[0]] || 0) + v[1];
+        const x = z.hole && ls.join(' ').match(/[a-zà-ÿ]{3}.*$/i); if (x) lab[x[0]] = (lab[x[0]] || 0) + 1;
+      }
+      const top = best(cnt);
+      if (!top || top[1] < 2) continue;
+      if (!z.hole) out[z.i][0] = `${top[0]}% ${z.rest}`;
+      else if (best(lab)) out[z.i].push(`${top[0]}% ${best(lab)[0]}`);
+    }
+    return out.flat();
   }
   // Rang déduit des valeurs : celui qui met le plus de stats dans leur fourchette (à égalité : le plus haut)
   function rivGuessRank(st) {
@@ -2513,11 +2583,12 @@
     const id = popCtx.id;
     msg.className = 'muted small bd-riv-ocr'; msg.textContent = 'Lecture de la capture…';
     try {
-      const res = await window.wfLive.ocrRiven(await rivVariants(blob));
+      const bmp = await createImageBitmap(blob);
+      const [res, second] = await Promise.all([rivVariants(bmp).then((v) => window.wfLive.ocrRiven(v)), rivSecondPass(bmp).catch(() => null)]);
       if (popCtx?.type !== 'riv' || popCtx.id !== id) return;
       if (res.error) throw new Error(res.error);
       // Meilleure lecture parmi les variantes (le plus de stats reconnues et dans leur fourchette)
-      const all = (res.variants || []).map((ls) => rivFromOcr(it, ls)).sort((a, b) => b.score - a.score);
+      const all = [...(second ? [second] : []), ...(res.variants || []).map((ls) => ls.map((l) => l.t))].map((ls) => rivFromOcr(it, ls)).sort((a, b) => b.score - a.score);
       const r = all[0];
       if (!r?.st.length) throw new Error('Aucune stat reconnue : la capture doit montrer la carte Riven en entier, bien lisible.');
       // Nom : le plus souvent lu parmi les variantes (une lettre mal lue dans l'une d'elles)
