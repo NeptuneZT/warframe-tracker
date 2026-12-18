@@ -307,9 +307,8 @@
     'Primary Bulwark': [['dmg', 500]],        // +1 % par point d'Armure au-delà de 1 000 (Armure ≥ 1 500)
     'Fractalized Reset': [['rl', 240]],
     'Shotgun Vendetta': [['ms', 180], ['rl', 75]],
-    // Pile ou face : après des tirs aux points faibles (3 plombs), +200 % de Chance de Statut hors points faibles ;
-    // l'autre moitié (+200 % de dégâts aux points faibles) n'est pas comptée (points faibles non calculés)
-    'Shotgun Chipflip': [['sc', 200]],
+    // Pile ou face (refonte 45.0.4, wiki) : 3 plombs aux points faibles = Critique, 3 plombs ailleurs = Dégâts Critiques ; les deux se cumulent
+    'Shotgun Chipflip': [['cc', 150], ['cd', 150]],
     'Arcane Sculptor': [['effLock', 175]],   // Efficacité FIXÉE à 175 % (pas ajoutée), rang max
   };
   // Arcanes dont le déclencheur dépend des pouvoirs de la Warframe (Helminth compris) : pouvoir valable ou null.
@@ -743,7 +742,7 @@
     };
     let best = null;
     for (let mask = 0; mask < 1 << placed.length; mask++) {
-      const pool = [...innate].sort(), pol0 = {}, rest = [], wild = [];
+      const pool = [...innate].sort(), pol0 = {}, rest = [], wild = [], lack = [];
       let bad = false;
       const put = (x, p) => { const j = pool.indexOf(p); if (j >= 0) pool.splice(j, 1); pol0[x.s.k] = p; return j >= 0; };
       let f = 0;
@@ -752,7 +751,14 @@
         if (!(mask >> i & 1)) rest.push(x);
         else if (p === 'universal') wild.push(x);   // n'importe quelle polarité lui convient
         else if (!p || !can(p, x.s)) bad = true;
-        else if (!put(x, p)) { f++; if (p === 'umbra' && it.cat !== 'warframe') bad = true; }
+        else if (pool.includes(p)) put(x, p);
+        else lack.push(x);
+      }
+      // Sans polarité d'origine identique : une Universelle d'origine (jamais pour un mod Umbra), sinon une Forma
+      for (const x of lack.sort((a, c) => (c.s.pol === 'universal') - (a.s.pol === 'universal'))) {
+        const p = x.m.p;
+        if (p !== 'umbra' && pool.includes('universal')) put(x, 'universal');
+        else { put(x, p); f++; if (p === 'umbra' && it.cat !== 'warframe') bad = true; }
       }
       if (bad) continue;
       for (const x of wild) { const p = pool.includes(x.s.pol) ? x.s.pol : pool.find((q) => can(q, x.s)); if (p) put(x, p); else { f++; pol0[x.s.k] = 'madurai'; } }
@@ -1374,9 +1380,10 @@
   const anyFit = (it, m) => slotsOf(it).some((s) => fits(it, m, s));
 
   // Coût d'un mod dans un emplacement. Aura et posture ajoutent de la capacité (valeur négative).
+  // Universelle : convient à tout sauf aux mods Umbra (wiki Polarity : « Any polarity except Umbra »).
   // Polarité identique : coût divisé par 2 (bonus ×2 pour aura/posture) ; différente : +25 % (bonus −20 %).
   function drainOf(m, rank, slotPol, kind) {
-    const match = slotPol && (m.p === slotPol || slotPol === 'universal' || m.p === 'universal');
+    const match = slotPol && (m.p === slotPol || (slotPol === 'universal' && m.p !== 'umbra') || m.p === 'universal');
     const miss = slotPol && m.p && !match;
     if (kind === 'aura' || kind === 'stance') {
       let b = Math.abs(m.d) + rank;
