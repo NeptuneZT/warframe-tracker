@@ -1312,6 +1312,8 @@
     // Exilus : aussi sur toutes les armes exaltées principales, secondaires et de mêlée (Techrot Encore)
     if (['warframe', 'primary', 'secondary', 'melee'].includes(c)) out.push({ k: 'exilus', kind: 'exilus', pol: it.exi || '', label: 'Exilus' });
     for (let i = 0; i < 8; i++) out.push({ k: 's' + i, kind: 'normal', pol: it.pol[i] || '' });
+    // Deuxième Aura (Jade) : toujours EN DERNIER, les codes de preset déjà partagés comptent sur l'ordre des emplacements
+    if (it.aura2 != null) out.push({ k: 'aura2', kind: 'aura', pol: it.aura2, label: 'Aura' });
     return out;
   }
   // Armes exaltées (Techrot Encore) : un emplacement d'arcane du type de l'arme (principale / secondaire / mêlée),
@@ -1851,7 +1853,8 @@
     const ctx = { forma: formaSlots(it, b), cnt: setCounts(b) };
     const forma = ctx.forma.size;
     const slots = slotsOf(it);
-    const special = slots.filter((s) => s.kind !== 'normal');
+    // Deuxième Aura (Jade) : affichée devant les autres, comme dans les données du jeu (Universelle, Vazarin)
+    const special = slots.filter((s) => s.kind !== 'normal').sort((x, y) => (y.k === 'aura2') - (x.k === 'aura2'));
     const normal = slots.filter((s) => s.kind === 'normal');
 
     const nArc = arcaneSlots(it);
@@ -2097,6 +2100,8 @@
       // (un mod Exilus va d'abord dans l'emplacement Exilus)
       const free = (x) => !b0.mods[x.k] && fits(it, m, x);
       s = (m.x && slots.find((x) => x.kind === 'exilus' && free(x))) || slots.find((x) => x.kind !== 'exilus' && free(x)) || slots.find(free);
+      // Deux Auras (Jade) : l'emplacement libre où elle donne le plus de capacité
+      if (s?.kind === 'aura') { const gain = (x) => -drainOf(m, m.m, polOf(b0, x), 'aura').v; s = slots.filter((x) => x.kind === 'aura' && free(x)).sort((x, y) => gain(y) - gain(x))[0]; }
     }
     if (!s) return;
     const b = editBuild(it);

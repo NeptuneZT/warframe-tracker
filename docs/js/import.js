@@ -11,7 +11,7 @@
   const txt = (s, n) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
   const int = (v, a, b, d) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d);
   const RSTAT = new Set(Object.values(WF.RIVEN.types).flatMap((t) => t.st.map((s) => s.k)));
-  const SLOTS = ['aura', 'stance', 'exilus', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7'];
+  const SLOTS = ['aura', 'stance', 'exilus', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 'aura2'];
 
   // Copie propre d'un build, champs toujours dans le même ordre (sert aussi à comparer deux builds). ren : Riven renommés.
   // Tout nouveau champ de build est à ajouter ici (et dans cleanPreset de presets.js).
