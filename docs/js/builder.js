@@ -211,6 +211,17 @@
 
   // Effets des mods installés. Valeur au rang r = valeur max × (r+1)/(rang max+1). Aura (effet d'escouade) exclue.
   // Ensembles (Umbra…) : bonus des mods de l'ensemble selon le nombre équipé. aim : en visant (sous-lignes).
+  // Attaque lourde (wiki Melee, « Interactions with Heavy Attacks ») : hcc = Chances de Critique comptées une 2e fois (variantes
+  // d'Acier Véritable et Riven, malus compris), hdmg = « Dégâts de Mêlée sur Attaque Lourde » (additif avec Point de Pression),
+  // hwind = vitesse d'élan. Les stats de Riven hdmg / hwind passent par RIV_FX.
+  function heavyFx(m) {
+    const out = [], e = m.e || '', cc = (m.fx || []).find(([k]) => k === 'cc');
+    if (cc && (m.riv ? m.hv : /x2 for Heavy Attacks/i.test(e))) out.push(['hcc', cc[1]]);
+    const d = /\+([\d.]+)% Melee Damage on Heavy Attack/i.exec(e), w = /\+([\d.]+)% Heavy Attack Wind Up Speed/i.exec(e);
+    if (d) out.push(['hdmg', Number(d[1])]);
+    if (w) out.push(['hwind', Number(w[1])]);
+    return out;
+  }
   function modEffects(it, b, aim = false) {
     const sum = {}, elems = [];
     const cnt = setCounts(b);
@@ -220,6 +231,7 @@
       if (!m || s.kind === 'aura') continue;
       const f = (eq.r + 1) / (m.m + 1) * setMult(m, cnt[m.set] || 0);
       const fx = condActive(m, eq, aim) ? [...(m.fx || []), ...COND[m.n]] : m.fx;
+      for (const [k, v] of heavyFx(m)) sum[k] = (sum[k] || 0) + v * f;
       if (!fx) continue;
       for (const [k, v] of fx) {
         if (ELEM_FR[k] && !PHYS.includes(k)) elems.push([k, v * f]);
@@ -554,11 +566,26 @@
         ...(bs.ft ? [['Enchaînement', bs.ft * 100, bs.ft * 100, '%']] : []),
         ['Dégâts par seconde', base0 * (1 + o.cc * (o.cd - 1)) * bs.fr, dps(md.total * coF, main, bs.fr * pc('fr')), 0],
       ] });
-      if (bs.heavy) sections.push({ title: 'Attaque lourde', rows: [
-        ['Dégâts', bs.heavy, bs.heavy * ratio, 1],
-        ...(bs.hslam ? [['Frappe au sol', bs.hslam, bs.hslam * ratio, 1]] : []),
-        ...(bs.wind ? [['Élan', bs.wind, bs.wind, 's', true]] : []),
-      ] });
+      if (bs.heavy) {
+        // Glaives : l'attaque lourde est la détonation du lancer (chargé) ; le coup direct n'a pas ces bonus (wiki)
+        const boom = atks.find((x) => x.n === 'Charged Throw Recall Explosion');
+        const h = boom || main, sumH = { ...sum, dmg: (sum.dmg || 0) + (sum.hdmg || 0) };
+        const dm = attackDamage(main.dmg, sumH, elems, pg), dh = boom ? attackDamage(boom.dmg, sumH, elems, pg) : dm, rH = base0 ? dm.total / base0 : 1;
+        const h0 = boom ? Object.values(boom._o.dmg).reduce((x, v) => x + v, 0) : bs.heavy, h1 = boom ? dh.total : bs.heavy * rH;
+        const ccH = h.cc * Math.max(0, 1 + ((sum.cc || 0) + (sum.hcc || 0)) / 100) + (h.ccF || 0);
+        const avg = (d, cc, cd) => d * (1 + cc * (cd - 1));
+        sections.push({ title: 'Attaque lourde', sub: boom ? 'lancer chargé + détonation' : '', rows: [
+          [boom ? 'Détonation' : 'Dégâts', h0, h1, 1, false, '', tipBox(boom ? 'Détonation du glaive' : 'Dégâts de l\'attaque lourde',
+            'À multiplier par le multiplicateur de combo, dépensé par l\'attaque lourde.', ['« Dégâts de Mêlée sur Attaque Lourde » (Coup Mortel, Riven) s\'additionne à Point de Pression.',
+              ...(boom ? ['Valeurs du lancer chargé. Le coup direct du glaive n\'a pas les bonus d\'attaque lourde.'] : [])])],
+          ['Chances de critique', h._o.cc * 100, ccH * 100, '%', false, '', tipBox('Chances de critique en attaque lourde', 'Les bonus « x2 pour les Attaques Lourdes » (Acier Véritable et ses variantes, Riven) comptent deux fois.',
+            boom ? ['Bug du jeu signalé par le wiki : pas doublées si le glaive a été lancé en l\'air.'] : [])],
+          ['Dégâts critiques', h._o.cd, cdOf(h), 'x'],
+          ['Moyenne avec critiques', avg(h0, h._o.cc, h._o.cd), avg(h1, ccH, cdOf(h)), 0],
+          ...(bs.hslam ? [['Frappe au sol', bs.hslam, bs.hslam * rH, 1]] : []),
+          ...(bs.wind ? [['Élan', bs.wind, bs.wind / Math.max(0.01, 1 + (sum.hwind || 0) / 100), 's', true]] : []),
+        ], dmg: boom ? dh : undefined });
+      }
     } else {
       const fr = bs.fr * pc('fr'), ms = (bs.ms || 1) * pc('ms');
       const mag = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))), rl = bs.rl / pc('rl');
@@ -1084,6 +1111,7 @@
     WeaponFireDamageMod: 'heat', WeaponFreezeDamageMod: 'cold', WeaponElectricityDamageMod: 'electricity', WeaponToxinDamageMod: 'toxin',
     WeaponGasDamageMod: 'gas', WeaponCorrosiveDamageMod: 'corrosive', WeaponViralDamageMod: 'viral',
     WeaponRadiationDamageMod: 'radiation', WeaponBlastDamageMod: 'blast', WeaponMagneticDamageMod: 'magnetic',
+    WeaponMeleeHeavyAttackDamageMod: 'hdmg', WeaponMeleeHeavyAttackChargeMod: 'hwind',
   };
   const RIV_POLS = ['madurai', 'vazarin', 'naramon'];
   // Famille Riven (wiki « Family ») : la bibliothèque est partagée par toutes les armes de la famille
@@ -1144,7 +1172,7 @@
     // Texte à chaque rang, à partir des valeurs saisies au rang r
     const s = Array.from({ length: 9 }, (_, k) => list.map((x) => rivLine(x.s, x.v * (k + 1) / (r + 1))).join('\n'));
     return { u: rivId(it, rv.id), riv: rivFam(it), rid: rv.id, n: 'Riven', f: rv.n || 'Mod Riven', img: '', p: rv.p || '', r: 'riv', d: (rv.c || 0) - r, m: 8, rr: r,
-      t: '', c: '', a: 0, x: 0, s, e: '', fx, q: '' };
+      t: '', c: '', a: 0, x: 0, s, e: '', fx, q: '', hv: rivType(it) === 'melee' };
   }
   // Recrée les mods virtuels de l'arme d'après la bibliothèque (un Riven supprimé disparaît des builds via getBuild)
   function syncRiven(it) {
