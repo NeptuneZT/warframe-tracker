@@ -821,6 +821,8 @@ img.broken { visibility: hidden; }
 }
 .bd-polf button.active { border-color: var(--gold); background: rgba(212,178,106,.15); }
 .bd-f-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--muted); }
+.bd-goal-note { margin: -4px 0 0; padding-left: 8px; border-left: 2px solid var(--gold); font-size: .72rem; line-height: 1.4; color: var(--muted); }
+.bd-goal-note[hidden] { display: none; }
 .bd-reset { font-size: .8rem; padding: 6px 10px; }
 .bd-help { margin: 0; line-height: 1.45; }
 
@@ -850,8 +852,22 @@ img.broken { visibility: hidden; }
   font-size: clamp(.74rem, calc(var(--cw, 200px) * .048), 1rem); font-variant-numeric: tabular-nums; background: rgba(8,10,14,.85); border: 1px solid rgba(255,255,255,.12); color: var(--muted); }
 .bd-dps.up { color: var(--ok); }
 .bd-dps.down { color: #e0705f; }
-.bd-dps small { display: block; font-size: .58rem; font-weight: 600; line-height: 1.1; color: #ffc23d; letter-spacing: .02em; }
-.bd-mod.riv .bd-dps { left: 36px; }
+.bd-dps { max-width: calc(100% - 66px); text-align: left; }
+.bd-dps small { margin-left: 5px; font-size: .58rem; font-weight: 600; line-height: 1.1; color: #ffc23d; letter-spacing: .02em; }
+.bd-mod.riv .bd-dps { left: 36px; max-width: calc(100% - 96px); }
+/* Mod à remplacer : sous le gain, dans le même cadre. Dépassement de capacité : ligne du bas (miniatures), sous le gain (cartes entières) */
+.bd-foot { position: absolute; left: 5px; right: 5px; bottom: 4px; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: .66rem; line-height: 1.35; }
+.bd-rep { display: block; font-size: .64rem; font-weight: 600; line-height: 1.25; color: #c3cadb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-nofit { flex: none; padding: 0 5px; border-radius: 7px; font-size: .62rem; font-weight: 700; color: #ffb27a; background: rgba(8,10,14,.85); border: 1px solid rgba(255,150,80,.35); }
+/* Miniatures : nom un peu plus bas sous le cadre ; pastille Forma à la place des points de rang (toujours au maximum dans la liste) */
+.bd-mod-list:not(.full) .bd-dps { left: 4px; top: 4px; padding: 1px 5px; max-width: calc(100% - 56px); }
+.bd-mod-list:not(.full) .bd-mod.riv .bd-dps { left: 34px; max-width: calc(100% - 86px); }
+.bd-mod-list:not(.full) .bd-rep { font-size: .6rem; }
+.bd-mod-list:not(.full) .bd-mod:has(.bd-rep) > .bd-mod-name { transform: translateY(7px); }
+.bd-mod-list:not(.full) .bd-mod:has(.bd-foot) > .bd-pips { display: none; }
+.bd-mod-list.full .bd-foot { top: 46px; bottom: auto; right: auto; }
+.bd-arc-gain { font-weight: 700; } .bd-arc-gain.up { color: var(--ok); } .bd-arc-gain.down { color: #e0705f; }
+.bd-arc-note { margin: 6px 0 8px; }
 /* Formatage automatique, à côté de la capacité */
 .bd-cap-col { display: grid; grid-template-columns: auto auto; }
 .bd-cap-col .bd-switch { grid-column: 1 / -1; }
