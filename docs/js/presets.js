@@ -239,7 +239,7 @@
   const txt = (s, n) => (typeof s === 'string' ? s.slice(0, n) : '');
   const int = (v, a, b, d) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d);
   function cleanPreset(o) {
-    let skipped = 0;
+    let skipped = 0, illegal = 0;
     const p = { id: uid(), name: txt(o?.name, 60) || 'Preset importé', note: txt(o?.note, 600), at: Date.now(), parts: { exalted: [] }, riv: {} };
     const src = o?.parts || {};
     const cleanPart = (x, cat) => {
@@ -284,6 +284,7 @@
         b[f] = {};
         for (const t of [2, 3, 4, 5]) { const v = x.b[f][t]; if (f === 'inc' ? Number.isInteger(v) && v >= 0 && v < 5 : v === true) b[f][t] = v; }
       }
+      illegal += A.legalize(it, b);   // règles du jeu, comme une pose à la main (Canonnade, mods incompatibles, Forma Umbra…)
       return { u: it.u, l: txt(x.l, 24), b };
     };
     for (const [k] of PARTS) { const x = cleanPart(src[k], k); if (x) p.parts[k] = x; }
@@ -293,7 +294,7 @@
       const y = cleanPart(x, 'exalted'); if (y) p.parts.exalted.push(y);
     }
     if (!partsOf(p).length) throw new Error('vide');
-    return { p, skipped };
+    return { p, skipped, illegal };
   }
 
   // ---------- Copie vers le configurateur ----------
@@ -363,18 +364,21 @@
     let r;
     try { r = await decode(code); } catch (e) { return WF.dialog.alert('Ce code n\'est pas un preset lisible. Vérifie qu\'il a été copié en entier (il commence par WFP1-).', { title: 'Importer un preset', error: true }); }
     all()[r.p.id] = r.p; cur = r.p.id; save();
-    if (r.skipped) WF.dialog.alert(`Preset importé, mais ${r.skipped} élément${r.skipped > 1 ? 's' : ''} inconnu${r.skipped > 1 ? 's' : ''} de cette version ${r.skipped > 1 ? 'ont été ignorés' : 'a été ignoré'} (version différente ?).`, { title: 'Importer un preset' });
+    const s = (n) => (n > 1 ? 's' : '');
+    const msg = [r.skipped && `${r.skipped} élément${s(r.skipped)} inconnu${s(r.skipped)} de cette version ${r.skipped > 1 ? 'ont été ignorés' : 'a été ignoré'} (version différente ?).`,
+      r.illegal && `${r.illegal} mod${s(r.illegal)} ou polarité${s(r.illegal)} impossible${s(r.illegal)} en jeu (emplacement, mods incompatibles, Forma Umbra), non repris.`].filter(Boolean);
+    if (msg.length) WF.dialog.alert('Preset importé, mais :\n' + msg.join('\n'), { title: 'Importer un preset' });
   }
 
   // Presets d'un fichier (import.js) : ajoutés ; identique = ignoré, même identifiant mais contenu différent = nouveau preset
   function importAll(src) {
-    const out = { added: 0, same: 0, bad: 0 };
-    const clean = (p) => { try { return cleanPreset(p).p; } catch (e) { return { name: txt(p?.name, 60) || 'Preset importé', note: txt(p?.note, 600), parts: { exalted: [] }, riv: {} }; } };
+    const out = { added: 0, same: 0, bad: 0, illegal: 0 };
+    const clean = (p, count) => { try { const c = cleanPreset(p); if (count) out.illegal += c.illegal; return c.p; } catch (e) { return { name: txt(p?.name, 60) || 'Preset importé', note: txt(p?.note, 600), parts: { exalted: [] }, riv: {} }; } };
     const key = (p) => JSON.stringify([p.name, p.note, p.parts, p.riv]);
     const have = new Set(list().map((p) => key(clean(p))));
     for (const [id, p0] of Object.entries(src)) {
       if (!p0 || typeof p0 !== 'object' || Array.isArray(p0)) { out.bad++; continue; }
-      const p = clean(p0);
+      const p = clean(p0, true);
       if (have.has(key(p))) { out.same++; continue; }
       p.id = /^[\w-]{1,40}$/.test(id) && !Object.hasOwn(all(), id) ? id : uid();
       p.at = Number.isFinite(p0.at) ? p0.at : Date.now();

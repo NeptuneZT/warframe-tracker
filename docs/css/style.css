@@ -1286,3 +1286,26 @@ a.task-btn { text-decoration: none; }
   font: inherit; font-size: .92rem; line-height: 1.4; color: var(--text); background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 8px; }
 .dlg-ta:focus { outline: none; border-color: var(--gold); }
 .dlg-hint { margin: 0 0 14px; font-size: .8rem; color: var(--muted); }
+
+/* Proposer un build (✦) */
+.bd-prop { width: min(720px, calc(100vw - 40px)); }
+.bd-prop-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: .85rem; color: var(--muted); }
+.bd-prop-opts label { display: flex; align-items: center; gap: 6px; }
+.bd-prop-opts .bd-cmp-diff { margin-left: 0; }
+.bd-prop-t td:nth-child(2) { width: 26px; text-align: center; }
+.bd-prop-t td:nth-child(3) { text-align: left; color: var(--text); }
+.bd-prop-pol svg, .bd-prop-pol .pol { width: 16px; height: 16px; vertical-align: middle; }
+.bd-prop-cond { color: var(--gold); font-size: .8rem; }
+.bd-prop-sum { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: .88rem; }
+.bd-prop-sum .up { color: var(--ok, #8cc56a); }
+.bd-prop-sum .down { color: var(--danger, #e07070); }
+.bd-prop-sum .bd-dmg-ico { width: 15px; height: 15px; vertical-align: -2px; }
+.bd-prop-btns { display: flex; justify-content: flex-end; gap: 10px; }
+.bd-prop-btns .btn { min-width: 110px; }
+
+/* Mod ou polarité que le jeu refuserait (modIssues / polBad) */
+.bd-slot.bad { outline: 2px solid var(--danger, #e07070); outline-offset: -2px; }
+.bd-slot.bad .bd-mod, .bd-slot.bad img { filter: grayscale(.7) brightness(.75); }
+.bd-slot-bad { position: absolute; left: 6px; right: 6px; bottom: 30px; z-index: 3; padding: 2px 6px; border-radius: 6px; background: rgba(60, 12, 12, .92);
+  color: #ffb4b4; font-size: .68rem; font-weight: 600; line-height: 1.25; text-align: center; pointer-events: auto; }
+.bd-polbtn.bad { box-shadow: 0 0 0 2px var(--danger, #e07070); border-radius: 50%; }

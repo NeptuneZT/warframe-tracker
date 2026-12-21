@@ -76,6 +76,7 @@
         const b = cleanBuild(b0, ren);
         if (!b) continue;
         for (const [k, e] of Object.entries(b.mods)) if (!MOD.has(e.id)) delete b.mods[k];   // Riven absent du fichier et d'ici
+        out.illegal += A.legalize(it, b);   // règles du jeu, comme une pose à la main (Canonnade, conflits, Forma Umbra…)
         if (!hasContent(b)) continue;
         const now = all();
         if (now.some((x) => hasContent(x) && key(x) === key(b))) { out.same++; continue; }
@@ -97,12 +98,12 @@
     // Fichier contenant des builds, Riven, favoris ou presets
     has: (o) => isObj(o) && PARTS.some((p) => Object.keys(obj(o[p])).length),
     merge(o) {
-      const out = { builds: 0, same: 0, rivens: 0, presets: 0, full: [], unknown: 0 }, st = S.state;
+      const out = { builds: 0, same: 0, rivens: 0, presets: 0, full: [], unknown: 0, illegal: 0 }, st = S.state;
       st.builds ||= {};
       addBuilds(o, addRivens(o.rivens, out), out);
       for (const [u, v] of Object.entries(obj(o.builderFavs))) if (v === true && ITEM.has(u)) (st.builderFavs ||= {})[u] = true;
       const p = WF.presets.importAll(obj(o.presets));
-      out.presets = p.added; out.same += p.same; out.unknown += p.bad;
+      out.presets = p.added; out.same += p.same; out.unknown += p.bad; out.illegal += p.illegal || 0;
       S.save();
       WF.builderRefresh();
       return out;
@@ -114,7 +115,8 @@
       const l = [r.builds && `${r.builds} build${s(r.builds)}`, r.rivens && `${r.rivens} mod${s(r.rivens)} Riven`, r.presets && `${r.presets} preset${s(r.presets)}`].filter(Boolean);
       return WF.dialog.alert([l.length ? `Ajouté : ${l.join(', ')}.` : 'Rien de nouveau à ajouter.', r.same && `Déjà présent${s(r.same)} : ${r.same}.`,
         r.full.length && `Non ajouté, déjà ${A.MAX_BUILDS} builds (maximum) : ${[...new Set(r.full)].join(', ')}.`,
-        r.unknown && `${r.unknown} élément${s(r.unknown)} illisible${s(r.unknown)} ou inconnu${s(r.unknown)} de cette version, ignoré${s(r.unknown)}.`].filter(Boolean).join('\n'), { title: 'Import terminé' });
+        r.unknown && `${r.unknown} élément${s(r.unknown)} illisible${s(r.unknown)} ou inconnu${s(r.unknown)} de cette version, ignoré${s(r.unknown)}.`,
+        r.illegal && `${r.illegal} mod${s(r.illegal)} ou polarité${s(r.illegal)} impossible${s(r.illegal)} en jeu (emplacement, mods incompatibles, Forma Umbra), non repris.`].filter(Boolean).join('\n'), { title: 'Import terminé' });
     },
   };
 })();

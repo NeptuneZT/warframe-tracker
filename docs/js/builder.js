@@ -229,11 +229,11 @@
   }
   function modEffects(it, b, aim = false) {
     const sum = {}, elems = [];
-    const cnt = setCounts(b);
+    const cnt = setCounts(b), bad = modIssues(it, b);
     for (const s of slotsOf(it)) {
       const eq = b.mods[s.k];
       const m = eq && MOD.get(eq.id);
-      if (!m || s.kind === 'aura') continue;
+      if (!m || s.kind === 'aura' || bad.has(s.k)) continue;
       const f = (eq.r + 1) / (m.m + 1) * setMult(m, cnt[m.set] || 0);
       const fx = condActive(m, eq, aim) ? [...(m.fx || []), ...COND[m.n]] : m.fx;
       for (const [k, v] of heavyFx(m)) sum[k] = (sum[k] || 0) + v * f;
@@ -557,6 +557,8 @@
       if (x.sum) sum[x.k] = (sum[x.k] || 0) + x.v;
       else if (x.k === 'bmag') bMag += x.v;
     }
+    // Canonnade semi-auto : cadence de tir fixée à celle de l'arme, bonus et malus ignorés (wiki Semi-Rifle Cannonade)
+    if (Object.values(b.mods).some((e) => CANNON_RE.test(MOD.get(e.id)?.n || ''))) sum.fr = 0;
     const atks0 = bs.atk && bs.atk.length ? bs.atk : [{ n: 'Normal Attack', spd: bs.fr, cc: bs.cc, cd: bs.cd, sc: bs.sc, dmg: bs.dmg || {} }];
     const atks = atks0.map((a) => incAttack(a, chosen));
     const main = atks.find((a) => /^(Normal Attack|Default|Normal)$/i.test(a.n)) || atks[0];
@@ -575,6 +577,7 @@
     ];
     const sections = [];
     sections.dps = { main: 0, inc: 0, heavy: 0, status: 0 };   // valeurs de référence (gain des mods et arcanes, GOALS)
+    sections.dps.el = md.out;   // types de dégâts de l'attaque principale (contrôle des éléments du build proposé, autoBuild)
     const melee = modCat(it) === 'melee' || modCat(it) === 'archmelee';
     const co = coSources(it, b);
     const coN = Math.min(CO_MAX, Math.max(0, b.coN || 0));
@@ -856,7 +859,7 @@
       for (const x of lack.sort((a, c) => (c.s.pol === 'universal') - (a.s.pol === 'universal'))) {
         const p = x.m.p;
         if (p !== 'umbra' && pool.includes('universal')) put(x, 'universal');
-        else { put(x, p); f++; if (p === 'umbra' && it.cat !== 'warframe') bad = true; }
+        else { put(x, p); f++; if (p === 'umbra' && !umbraOk(it)) bad = true; }
       }
       if (bad) continue;
       for (const x of wild) { const p = pool.includes(x.s.pol) ? x.s.pol : pool.find((q) => can(q, x.s)); if (p) put(x, p); else { f++; pol0[x.s.k] = 'madurai'; } }
@@ -1366,7 +1369,7 @@
       const filled = j === st.cur ? !!builds()[it.u] : !!st.saved[j];
       const tip = `${name || 'Build ' + (j + 1)}${filled ? '' : ' (vide)'}\n${j === st.cur ? 'Clic : renommer' : 'Clic : afficher ce build'}\nGlisser sur un autre : échanger`;
       return `<button class="bd-bslot ${j === st.cur ? 'active' : ''} ${filled ? 'filled' : ''}" data-bslot="${j}" draggable="true" title="${esc(tip)}">${esc(name || String(j + 1))}</button>`;
-    }).join('')}${filledSlots(it).length > 1 ? `<button class="bd-bslot bd-bcopy" data-bcmp title="Comparer deux builds côte à côte">⇄</button>` : ''}${builds()[it.u] ? `<button class="bd-bslot bd-bcopy" data-bcopy title="Copier le build affiché vers un autre emplacement">⧉</button>` : ''}${nbOf(it) < MAX_BUILDS ? '<button class="bd-bslot bd-bcopy bd-badd" data-badd title="Ajouter un build"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>' : ''}${
+    }).join('')}${goalsOf(it).length ? '<button class="bd-bslot bd-bcopy bd-bauto" data-bauto title="Proposer un build : les mods choisis par le calcul selon un objectif et des éléments">✦</button>' : ''}${filledSlots(it).length > 1 ? `<button class="bd-bslot bd-bcopy" data-bcmp title="Comparer deux builds côte à côte">⇄</button>` : ''}${builds()[it.u] ? `<button class="bd-bslot bd-bcopy" data-bcopy title="Copier le build affiché vers un autre emplacement">⧉</button>` : ''}${nbOf(it) < MAX_BUILDS ? '<button class="bd-bslot bd-bcopy bd-badd" data-badd title="Ajouter un build"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>' : ''}${
       nbOf(it) > NB_BUILDS ? `<button class="bd-bslot bd-bcopy bd-bdel" data-bdel title="Supprimer le build affiché (« ${esc(buildLabel(st, st.cur))} »)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>` : ''}</div>`;
   }
   const buildLabel = (st, j) => st.names[j] || 'Build ' + (j + 1);
@@ -1469,6 +1472,276 @@
   }
   const cmpKey = (e) => { if (e.key === 'Escape' && document.querySelector('.bd-cmp-back')) { e.preventDefault(); e.stopPropagation(); closeCompare(); } };
   function closeCompare() { document.querySelector('.bd-cmp-back')?.remove(); document.removeEventListener('keydown', cmpKey, true); }
+
+  // ---------- Build proposé automatiquement (armes, demande de l'utilisateur du 21/12/2026) ----------
+  // Modèle = objectif (GOALS) + éléments voulus. Les mods sont choisis par le calcul (même valeur que la colonne des stats) :
+  // ajout un par un du mod qui rapporte le plus, puis échanges tant qu'ils améliorent ; capacité estimée avec les polarités
+  // d'origine et au plus « forma » Forma, puis vérifiée par bestFormat (mod le moins utile retiré si ça ne tient pas).
+  // Pas de Riven ; arcanes, posture, fragments, bonus Kuva / Tenet et Incarnon repris du build affiché. Viral, Corrosif… ne sont
+  // pas comptés par le calcul : le choix des éléments sert à imposer ceux qu'on veut.
+  const AUTO_EL = {
+    free: { l: 'Au mieux du calcul' },
+    'viral-heat': { l: 'Viral + Chaleur', ok: ['viral', 'heat'] },
+    viral: { l: 'Viral', ok: ['viral'] },
+    'corrosive-heat': { l: 'Corrosif + Chaleur', ok: ['corrosive', 'heat'] },
+    corrosive: { l: 'Corrosif', ok: ['corrosive'] },
+    radiation: { l: 'Radiation', ok: ['radiation'] },
+    gas: { l: 'Gaz', ok: ['gas'] },
+    magnetic: { l: 'Magnétique', ok: ['magnetic'] },
+    blast: { l: 'Explosif', ok: ['blast'] },
+    heat: { l: 'Chaleur', ok: ['heat'] },
+    electricity: { l: 'Électrique', ok: ['electricity'] },
+    toxin: { l: 'Poison', ok: ['toxin'] },
+    cold: { l: 'Froid', ok: ['cold'] },
+    none: { l: 'Aucun élément ajouté', ok: [] },
+  };
+  function autoBuild(it, o = {}) {
+    const goal = goalsOf(it).includes(o.goal) ? o.goal : 'dps', gk = GOALS[goal].k, maxF = o.forma ?? 6, el = AUTO_EL[o.el] || AUTO_EL.free;
+    const src = getBuild(it), slots = slotsOf(it);
+    const stance = slots.find((s) => s.kind === 'stance');
+    const base = { ...JSON.parse(JSON.stringify(src)), mods: {}, pol: {} };
+    if (stance && src.mods[stance.k]) base.mods[stance.k] = { ...src.mods[stance.k] };
+    // Pas de posture dans le build affiché : celle qui donne le plus de capacité (sans elle, une arme de mêlée n'a que 60 points)
+    let addedStance = null;
+    if (stance && !base.mods[stance.k]) {
+      const gain = (m) => -drainOf(m, m.m, stance.pol, 'stance').v;
+      addedStance = B.mods.filter((m) => fits(it, m, stance)).sort((x, y) => gain(y) - gain(x) || x.f.localeCompare(y.f))[0] || null;
+      if (addedStance) base.mods[stance.k] = { id: addedStance.u, r: addedStance.m };
+    }
+    const free = slots.filter((s) => s.kind === 'normal' || s.kind === 'exilus');
+    // Éléments permis : ceux du modèle (composés = leurs deux éléments de base), plus ceux de l'arme elle-même
+    const main = (it.bs.atk || []).find((x) => /^(Normal Attack|Default|Normal)$/i.test(x.n)) || it.bs.atk?.[0] || { dmg: it.bs.dmg || {} };
+    const innate = Object.keys(main.dmg || {}).filter((k) => !PHYS.includes(k));
+    const pg = pgOf(it, base); if (pg) innate.push(pg.k);
+    const okEnd = el.ok && new Set([...el.ok, ...innate]);
+    const okMod = el.ok && new Set(el.ok.flatMap((k) => COMPOSE[k] || [k]));
+    const elOf = (m) => (m.fx || []).map(([k]) => k).filter((k) => ELEM_FR[k] && !PHYS.includes(k));
+    const cands = B.mods.filter((m) => !m.riv && anyFit(it, m) && !condAimOnly(m) && (o.cond !== false || !COND[m.n])
+      && (m.fx?.length || COND[m.n] || heavyFx(m).length || /Damage per Status Type/i.test(m.e || ''))
+      && free.some((s) => fits(it, m, s)) && (!okMod || elOf(m).every((k) => okMod.has(k))));
+    const entry = (m) => ({ id: m.u, r: m.rr ?? m.m, ...(COND[m.n] ? { on: true } : {}) });
+    const need = [];
+    const val = (b) => {
+      const d = dpsVal(it, b, false);
+      if (!d || !(d[gk] > 0)) return 0;
+      if (okEnd && Object.keys(d.el || {}).some((k) => !PHYS.includes(k) && d.el[k] > 0 && !okEnd.has(k))) return -1;
+      // Élément composé demandé et déjà obtenu : il doit rester (le calcul ne compte pas Viral / Corrosif, un échange le retirerait)
+      if (need.some((k) => !(d.el?.[k] > 0))) return -1;
+      return d[gk];
+    };
+    // Capacité estimée : polarités d'origine (Universelle comprise), puis les « maxF » plus grosses économies par Forma
+    const cap0 = it.cap * (base.potato === false ? 1 : 2) - (stance && base.mods[stance.k] ? drainOf(MOD.get(base.mods[stance.k].id), base.mods[stance.k].r, stance.pol, 'stance').v : 0);
+    const innatePol = free.map((s) => s.pol).filter(Boolean);
+    const capLeft = (b) => {
+      const list = free.map((s) => b.mods[s.k]).filter(Boolean).map((e) => { const m = MOD.get(e.id), full = m.d + e.r; return { p: m.p, full, save: full - Math.ceil(full / 2) }; })
+        .sort((x, y) => y.save - x.save);
+      const pool = [...innatePol]; let used = 0, f = maxF;
+      for (const x of list) {
+        const j = pool.indexOf(x.p), u = x.p !== 'umbra' ? pool.indexOf('universal') : -1;
+        if (x.p === 'universal' || j >= 0 || u >= 0) { if (x.p !== 'universal') pool.splice(j >= 0 ? j : u, 1); used += x.full - x.save; }
+        else if (f > 0 && x.p && (x.p !== 'umbra' || umbraOk(it))) { f--; used += x.full - x.save; }   // Forma Umbra : voir umbraOk
+        else used += x.full;
+      }
+      return cap0 - used;
+    };
+    const usedIds = (b) => new Set(Object.values(b.mods).map((e) => e.id));
+    // Positions à essayer pour un mod : un élément de base se combine selon sa place parmi les autres éléments
+    const placeOpts = (b, m) => {
+      const ok = free.filter((s) => !b.mods[s.k] && fits(it, m, s));
+      if (!ok.length) return [];
+      if (!elOf(m).some((k) => PRIMARY_EL.includes(k))) return [(m.x && ok.find((s) => s.kind === 'exilus')) || ok.find((s) => s.kind !== 'exilus') || ok[0]];
+      return ok;
+    };
+    let b = base, cur = val(b), evals = 0;
+    // Éléments composés voulus (Viral = Froid + Poison…) : leurs deux mods se posent ensemble (un seul ne serait pas permis).
+    // Pour chaque élément de base : les 3 mods qui rapportent le plus seuls (éléments non contrôlés pour ce classement)
+    const pairs = [];
+    if (el.ok) {
+      const solo = (m) => { const s = free.find((x) => fits(it, m, x)); const d = s && dpsVal(it, { ...base, mods: { ...base.mods, [s.k]: entry(m) } }, false); return d ? d[gk] : 0; };
+      const top = {};
+      for (const k of PRIMARY_EL) top[k] = cands.filter((m) => { const e = elOf(m); return e.length === 1 && e[0] === k; }).map((m) => [m, solo(m)]).sort((x, y) => y[1] - x[1]).slice(0, 3).map((x) => x[0]);
+      for (const c of el.ok) if (COMPOSE[c]) for (const m1 of top[COMPOSE[c][0]]) for (const m2 of top[COMPOSE[c][1]]) pairs.push([m1, m2]);
+    }
+    // Élément composé demandé : chaque élément voulu est posé d'abord (meilleure paire), sinon les mods simples prennent
+    // toutes les places avant qu'une paire passe devant
+    for (const c of el.ok || []) {
+      if (!COMPOSE[c]) continue;
+      let best = null;
+      for (const [m1, m2] of pairs) {
+        if (!COMPOSE[c].every((k) => elOf(m1).includes(k) || elOf(m2).includes(k)) || conflictSlot(b, m1) || conflictSlot(b, m2)) continue;
+        const ok1 = free.filter((s) => !b.mods[s.k] && fits(it, m1, s)), ok2 = free.filter((s) => !b.mods[s.k] && fits(it, m2, s));
+        for (const s1 of ok1) for (const s2 of ok2) {
+          if (s1 === s2) continue;
+          const b2 = { ...b, mods: { ...b.mods, [s1.k]: entry(m1), [s2.k]: entry(m2) } };
+          if (capLeft(b2) < 0) continue;
+          const v = val(b2); evals++;
+          if (v > 0 && (!best || v > best.v)) best = { v, b: b2 };
+        }
+      }
+      if (best) { b = best.b; cur = best.v; need.push(c); }
+    }
+    // 1) Ajouts successifs du mod (ou de la paire) qui rapporte le plus ; 2) échanges ; 3) un mod cher contre deux moins chers
+    for (let round = 0; round < 3; round++) {
+    const b00 = b;
+    for (;;) {
+      let best = null;
+      const have = usedIds(b);
+      const tryB = (b2) => { if (capLeft(b2) < 0) return; const v = val(b2); evals++; if (v > cur * 1.0005 && (!best || v > best.v)) best = { v, b: b2 }; };
+      for (const m of cands) {
+        if (have.has(m.u) || conflictSlot(b, m)) continue;
+        for (const s of placeOpts(b, m)) tryB({ ...b, mods: { ...b.mods, [s.k]: entry(m) } });
+      }
+      for (const [m1, m2] of pairs) {
+        if (have.has(m1.u) || have.has(m2.u) || conflictSlot(b, m1) || conflictSlot(b, m2)) continue;
+        const ok1 = free.filter((s) => !b.mods[s.k] && fits(it, m1, s)), ok2 = free.filter((s) => !b.mods[s.k] && fits(it, m2, s));
+        for (const s1 of ok1) for (const s2 of ok2) if (s1 !== s2) tryB({ ...b, mods: { ...b.mods, [s1.k]: entry(m1), [s2.k]: entry(m2) } });
+      }
+      if (!best) break;
+      b = best.b; cur = best.v;
+    }
+    // 2) Échanges : un mod posé contre un mod non posé (même emplacement), tant que ça améliore
+    for (let pass = 0; pass < 3; pass++) {
+      let better = false;
+      for (const s of free) {
+        const e = b.mods[s.k]; if (!e) continue;
+        const have = usedIds(b);
+        for (const m of cands) {
+          if (have.has(m.u) || !fits(it, m, s)) continue;
+          const rest = { ...b.mods }; delete rest[s.k];
+          if (conflictSlot({ ...b, mods: rest }, m)) continue;
+          const b2 = { ...b, mods: { ...rest, [s.k]: entry(m) } };
+          if (capLeft(b2) < 0) continue;
+          const v = val(b2); evals++;
+          if (v > cur * 1.0005) { b = b2; cur = v; better = true; break; }
+        }
+      }
+      if (!better) break;
+    }
+    // Emplacements restés vides faute de capacité : un mod posé remplacé par deux moins chers, si l'ensemble rapporte plus
+    if (free.some((s) => !b.mods[s.k])) {
+      const have = usedIds(b), spare = free.find((s) => !b.mods[s.k]);
+      const top = cands.filter((m) => !have.has(m.u) && !conflictSlot(b, m) && fits(it, m, spare))
+        .map((m) => [m, val({ ...b, mods: { ...b.mods, [spare.k]: entry(m) } })]).filter((x) => x[1] > cur * 1.0005)
+        .sort((x, y) => y[1] - x[1]).slice(0, 15).map((x) => x[0]);
+      evals += top.length;
+      let best = null;
+      for (const s of free) {
+        if (!b.mods[s.k]) continue;
+        const rest = { ...b.mods }; delete rest[s.k];
+        for (let i = 0; i < top.length; i++) for (let k = i + 1; k < top.length; k++) {
+          const m1 = top[i], m2 = top[k];
+          if (!fits(it, m1, s) || conflictSlot({ ...b, mods: rest }, m1)) continue;
+          const r1 = { ...rest, [s.k]: entry(m1) };
+          const s2 = free.find((x) => !r1[x.k] && fits(it, m2, x));
+          if (!s2 || conflictSlot({ ...b, mods: r1 }, m2)) continue;
+          const b2 = { ...b, mods: { ...r1, [s2.k]: entry(m2) } };
+          if (capLeft(b2) < 0) continue;
+          const v = val(b2); evals++;
+          if (v > cur * 1.0005 && (!best || v > best.v)) best = { v, b: b2 };
+        }
+      }
+      if (best) { b = best.b; cur = best.v; }
+    }
+    if (b === b00) break;
+    }
+    // 3) Polarités réelles (bestFormat) ; si ça ne tient pas en « maxF » Forma : retrait du mod le moins utile
+    let fmt = bestFormat(it, b);
+    while ((!fmt.ok || fmt.f > maxF) && Object.keys(b.mods).some((k) => k !== stance?.k)) {
+      let drop = null;
+      for (const s of free) {
+        if (!b.mods[s.k]) continue;
+        const rest = { ...b.mods }; delete rest[s.k];
+        const v = val({ ...b, mods: rest }); evals++;
+        if (!drop || v > drop.v) drop = { v, mods: rest };
+      }
+      b = { ...b, mods: drop.mods }; cur = drop.v; fmt = bestFormat(it, b);
+    }
+    b = { ...b, pol: fmt.pol };
+    return { b, v: cur, goal, gk, forma: fmt.f, left: fmt.left, umbra: fmt.umbra, evals, el: dpsVal(it, b, false)?.el || {},
+      stance: addedStance && { m: addedStance, cap: -drainOf(addedStance, addedStance.m, stance.pol, 'stance').v } };
+  }
+  // Fenêtre « Proposer un build » : réglages, aperçu recalculé à chaque changement, ajout dans un emplacement vide (jamais d'écrasement)
+  let auto = null;   // { goal, el, forma, cond, r }
+  const AUTO_GOAL_L = { dps: 'DPS (dégâts directs, critiques)', status: 'DPS avec statuts', heavy: 'Attaque lourde' };
+  const freeBuildSlot = (it) => Array.from({ length: nbOf(it) }, (_, j) => j).find((j) => !buildAt(it, j));
+  function autoHtml(it) {
+    const r = auto.r, st = slotState(it), cur = builds()[it.u];
+    // Build affiché compté avec les mêmes règles que la proposition : effets sous condition tous actifs (ou tous éteints)
+    const same = cur && JSON.parse(JSON.stringify(getBuild(it)));
+    if (same) for (const e of Object.values(same.mods)) { const m = MOD.get(e.id); if (m && COND[m.n]) e.on = !!auto.cond; }
+    const v0 = same ? dpsVal(it, same, false)?.[GOALS[r.goal].k] : null;
+    const sel = (k, list) => `<select class="rep-input" data-auto="${k}">${list.map(([v, l]) => `<option value="${v}" ${String(auto[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    const rows = slotsOf(it).filter((s) => s.kind === 'normal' || s.kind === 'exilus').map((s) => {
+      const e = r.b.mods[s.k], m = e && MOD.get(e.id);
+      const p = r.b.pol[s.k] ?? s.pol;
+      return `<tr${m ? '' : ' class="same"'}><td>${s.kind === 'exilus' ? 'Exilus' : 'Emplacement ' + (+s.k.slice(1) + 1)}</td><td class="bd-prop-pol">${p ? polSvg(p) : ''}</td>
+        <td>${m ? `${esc(m.f)}${COND[m.n] ? ' <span class="bd-prop-cond" title="Effet sous condition, compté au maximum">⚡</span>' : ''}` : '—'}</td><td>${m ? 'rang ' + e.r : ''}</td></tr>`;
+    }).join('');
+    const els = Object.entries(r.el).filter(([k, v]) => v > 0 && !PHYS.includes(k)).sort((x, y) => y[1] - x[1]).map(([k]) => `${dmgIcon(k)} ${ELEM_FR[k] || k}`).join(' · ') || 'aucun';
+    const nb = Object.keys(r.b.mods).filter((k) => /^s\d|exilus/.test(k)).length;
+    const j = freeBuildSlot(it), canAdd = nb && (j != null || nbOf(it) < MAX_BUILDS);
+    const n0 = (x) => Math.round(x).toLocaleString('fr-FR');
+    return `<div class="bd-cmp bd-prop" role="dialog" aria-modal="true">
+      <div class="bd-cmp-head"><b>Proposer un build</b> <span class="muted">${esc(it.f)}</span>
+        <button class="task-btn" data-auto-close title="Fermer (Échap)" style="margin-left:auto">Fermer</button></div>
+      <div class="bd-prop-opts">
+        <label>Objectif ${sel('goal', goalsOf(it).map((g) => [g, AUTO_GOAL_L[g]]))}</label>
+        <label>Éléments ${sel('el', Object.entries(AUTO_EL).map(([k, x]) => [k, x.l]))}</label>
+        <label>Forma au plus ${sel('forma', Array.from({ length: 11 }, (_, i) => [i, String(i)]))}</label>
+        <label class="bd-cmp-diff"><input type="checkbox" data-auto="cond" ${auto.cond ? 'checked' : ''}> Mods sous condition (Galvanisés, sur élimination…)</label>
+      </div>
+      <div class="bd-cmp-scroll">${nb ? `<table class="bd-cmp-t bd-prop-t"><tbody>${rows}</tbody></table>
+        <div class="bd-prop-sum">
+          <span>${GOALS[r.goal].l} : <b>${n0(r.v)}</b>${v0 ? ` <span class="${r.v >= v0 ? 'up' : 'down'}">(${pctTxt((r.v / v0 - 1) * 100)} par rapport à « ${esc(buildLabel(st, st.cur))} »${auto.cond ? ', effets sous condition comptés pareil' : ''})</span>` : ''}</span>
+          <span>Forma : <b>${r.forma}</b>${r.umbra ? ` (dont ${r.umbra} Umbra)` : ''} · capacité restante <b>${r.left}</b></span>
+          <span>Éléments : ${els}</span>
+          ${r.stance ? `<span class="muted">Posture ajoutée pour la capacité : ${esc(r.stance.m.f)} (+${r.stance.cap}), à changer selon ton goût.</span>` : ''}</div>`
+        : '<p class="muted">Le calcul ne trouve aucun mod utile pour cet objectif (dégâts de cette arme non calculés).</p>'}</div>
+      <p class="muted small bd-cmp-note">Mods choisis par le calcul de la colonne des stats, au rang maximum. Pas de Riven ; arcanes, posture, fragments et réglages repris du build affiché.
+        Viral, Magnétique, Corrosif et l'armure des ennemis ne sont pas comptés : imposer un de ces éléments peut baisser le chiffre, alors qu'il reste utile en jeu.</p>
+      <div class="bd-prop-btns"><button class="btn ghost" data-auto-close>Annuler</button>
+        <button class="btn" data-auto-add ${canAdd ? '' : 'disabled'}>${j != null ? `Ajouter dans « ${esc(buildLabel(st, j))} »` : 'Ajouter dans un nouveau build'}</button></div></div>`;
+  }
+  function autoRun(it) {
+    const back = document.querySelector('.bd-cmp-back.bd-prop-back');
+    auto.r = autoBuild(it, auto);
+    if (back) back.innerHTML = autoHtml(it);
+  }
+  function openAuto() {
+    const it = current(); if (!it || !goalsOf(it).length) return;
+    auto = { goal: goalOf(it), el: auto?.el || 'free', forma: auto?.forma ?? 6, cond: auto?.cond ?? true };
+    closePop();
+    const back = document.createElement('div'); back.className = 'bd-cmp-back bd-prop-back';
+    back.addEventListener('mousedown', (e) => { if (e.target === back) closeAuto(); });
+    back.addEventListener('change', (e) => {
+      const k = e.target.dataset.auto; if (!k) return;
+      auto[k] = k === 'cond' ? e.target.checked : k === 'forma' ? +e.target.value : e.target.value;
+      autoRun(current());
+    });
+    back.addEventListener('click', (e) => {
+      if (e.target.closest('[data-auto-close]')) return closeAuto();
+      if (e.target.closest('[data-auto-add]')) saveAuto(current());
+    });
+    document.body.appendChild(back);
+    document.addEventListener('keydown', autoKey, true);
+    autoRun(it);
+  }
+  const autoKey = (e) => { if (e.key === 'Escape' && document.querySelector('.bd-prop-back')) { e.preventDefault(); e.stopPropagation(); closeAuto(); } };
+  function closeAuto() { document.querySelector('.bd-prop-back')?.remove(); document.removeEventListener('keydown', autoKey, true); }
+  // Ajout dans le premier emplacement vide (sinon un emplacement de plus), nommé d'après le modèle, puis affiché
+  function saveAuto(it) {
+    if (!it || !auto?.r) return;
+    let j = freeBuildSlot(it);
+    if (j == null) j = addBuild(it);
+    if (j == null) return;
+    const st = editSlots(it), b = JSON.parse(JSON.stringify(auto.r.b));
+    const name = 'Auto ' + (auto.el !== 'free' ? AUTO_EL[auto.el].l : GOALS[auto.r.goal].l);
+    if (j === st.cur) builds()[it.u] = b; else st.saved[j] = b;
+    st.names[j] = name.slice(0, 24);
+    switchBuild(it, j);
+    closeAuto();
+    commit(it);
+  }
   // Copie du build affiché vers l'emplacement j (remplace son contenu), puis affichage de la copie
   async function copyBuild(it, j) {
     const st = editSlots(it);
@@ -1534,11 +1807,12 @@
     const n = it.n;
     return n === c || n.startsWith(c + ' ') || n.endsWith(' ' + c) || n.includes(' ' + c + ' ');
   }
-  function baseCompat(it, m) {
+  // b : build examiné (augment du pouvoir Helminth : dépend de SON pouvoir infusé, pas de celui du build affiché)
+  function baseCompat(it, m, b) {   // b absent : helAugOk / helAugOff lisent le build affiché (seulement pour une Warframe)
     const wt = it.wt;
     const c = m.c.trim();
     switch (modCat(it)) {
-      case 'warframe': return m.t === 'wf' && c !== 'AURA' && (!c || /^warframe$/i.test(c) || (nameMatch(it, c) && !helAugOff(it, m)) || helAugOk(it, m));
+      case 'warframe': return m.t === 'wf' && c !== 'AURA' && (!c || /^warframe$/i.test(c) || (nameMatch(it, c) && !helAugOff(it, m, b)) || helAugOk(it, m, b));
       case 'primary':
         if (wt === 'Shotgun') return (m.t === 'sg' && (c === 'Shotgun' || nameMatch(it, c))) || (m.t === 'pri' && (c === 'PRIMARY' || c === 'Shotgun' || nameMatch(it, c)));
         if (m.t !== 'pri') return false;
@@ -1570,12 +1844,46 @@
   function abilityAugs(it, a, src) {
     return B.mods.filter((m) => m.t === 'wf' && (src ? m.c.trim() === src : nameMatch(it, m.c)) && augOf(m, a));
   }
-  function fits(it, m, slot) {
+  // Mods « Canonnade » : armes à déclencheur semi-automatique seulement (wiki ; `semi` = trigger « Semi » de @wfcd). Forme Incarnon :
+  // ses deux modes doivent être semi-auto, seules les Genesis Latron, Vectis, Strun, Bronco, Lato et Lex le sont. Exceptions du wiki :
+  // Nagantaka (Prime comprise) et EFV-8 Mars (tir secondaire chargé).
+  const CANNON_RE = /^Semi-(Rifle|Shotgun|Pistol) Cannonade$/;
+  const CANNON_INC = /^(Latron|Vectis|Strun|Bronco|Lato|Lex)\b/;
+  const cannonOk = (it) => !!it.bs?.semi && !/^(Nagantaka|EFV-8 Mars)/.test(it.n) && (!INC.items[it.n] || CANNON_INC.test(it.n));
+  // Mods posés que le jeu refuserait (build importé, code de preset, ancienne version : Canonnade sur une arme automatique…) :
+  // signalés en rouge sur l'emplacement et non comptés (stats, gains, comparaison, build proposé). Conflit : le premier dans
+  // l'ordre des emplacements reste compté. Polarité Umbra là où le jeu ne la permet pas : signalée (umbraOk).
+  const issueMemo = new Map();   // appelé à chaque calcul de stats (build proposé : des milliers) → mémorisé par mods posés
+  function modIssues(it, b) {
+    const key = it.u + '|' + (b.hel ? b.hel.k + b.hel.u : '') + '|' + Object.entries(b.mods || {}).map(([k, e]) => k + ':' + e.id).join(',');
+    const hit = issueMemo.get(key);
+    if (hit) return hit;
+    if (issueMemo.size > 20000) issueMemo.clear();
+    const out = new Map(), seen = { mods: {} };
+    for (const s of slotsOf(it)) {
+      const e = b.mods?.[s.k], m = e && MOD.get(e.id);
+      if (!m) continue;
+      if (!fits(it, m, s, b)) out.set(s.k, CANNON_RE.test(m.n) ? 'Canonnade : armes à tir semi-automatique seulement' : 'Ce mod ne se pose pas sur cet emplacement');
+      else { const c = conflictSlot(seen, m); if (c) out.set(s.k, `Incompatible avec ${MOD.get(seen.mods[c].id)?.f || 'un autre mod posé'}`); else seen.mods[s.k] = e; }
+    }
+    issueMemo.set(key, out);
+    return out;
+  }
+  // Même contrôle pour un build reçu (import, code de preset) : ce que le jeu refuserait est retiré ; renvoie le nombre d'éléments retirés
+  function legalize(it, b) {
+    let n = 0;
+    for (const k of modIssues(it, b).keys()) { delete b.mods[k]; n++; }
+    for (const s of slotsOf(it)) if (polBad(it, s, b.pol?.[s.k])) { delete b.pol[s.k]; n++; }
+    return n;
+  }
+  const polBad = (it, s, p) => p === 'umbra' && (!umbraOk(it) || s.kind !== 'normal');
+  function fits(it, m, slot, b) {
+    if (CANNON_RE.test(m.n) && !cannonOk(it)) return false;
     if (m.riv) return m.riv === rivFam(it) && slot.kind === 'normal';
     if (slot.kind === 'aura') return m.t === 'wf' && m.c.trim() === 'AURA';
     if (slot.kind === 'stance') return m.t === 'st' && (!it.mc || m.c.trim() === it.mc || nameMatch(it, m.c));
     if (slot.kind === 'exilus' && !m.x) return false;
-    return baseCompat(it, m);
+    return baseCompat(it, m, b);
   }
   const anyFit = (it, m) => slotsOf(it).some((s) => fits(it, m, s));
 
@@ -1594,6 +1902,9 @@
     if (match) d = Math.ceil(d / 2); else if (miss) d = Math.round(d * 1.25);
     return { v: d, match, miss };
   }
+  // Forma Umbra (wiki « Umbra Forma ») : Warframes, armes de mêlée et secondaires (mods de Tau des pistolets), emplacements normaux
+  // seulement (jamais directement l'Exilus ni l'Aura) ; pas d'arme principale, Archwing, Arch-gun, Arch-mêlée ni Nécromech.
+  const umbraOk = (it) => it.cat === 'warframe' || ['melee', 'secondary'].includes(modCat(it));
   const polOf = (b, s) => (s.k in b.pol ? b.pol[s.k] : s.pol);
 
   function capacity(it, b) {
@@ -1676,7 +1987,8 @@
   function slotHtml(it, b, s, ctx) {
     const p = polOf(b, s);
     const changed = ctx.forma.has(s.k);
-    const polBtn = `<button class="bd-polbtn ${changed ? 'changed' : ''}" data-polslot="${s.k}" title="Polarité : ${POL[p] || 'aucune'}${changed ? ' (Forma)' : ''} — cliquer pour changer">${polSvg(p) || '<span class="bd-nopol"></span>'}</button>`;
+    const pBad = polBad(it, s, p);
+    const polBtn = `<button class="bd-polbtn ${changed ? 'changed' : ''} ${pBad ? 'bad' : ''}" data-polslot="${s.k}" title="Polarité : ${POL[p] || 'aucune'}${changed ? ' (Forma)' : ''}${pBad ? ' : impossible en jeu ici (Forma Umbra : emplacements normaux des Warframes, armes de mêlée et secondaires)' : ''} — cliquer pour changer">${polSvg(p) || '<span class="bd-nopol"></span>'}</button>`;
     // Emplacement spécial (Aura, Exilus, Posture) : bandeau doré bien visible, avec son icône
     const kIcon = KIND_ICON[s.kind] ? maskIcon(KIND_ICON[s.kind]) : '';
     const label = s.label ? `<span class="bd-slot-kind">${kIcon}${s.label}</span>` : '';
@@ -1699,8 +2011,10 @@
     const aimTxt = condAim(m) ? ' (en visant : sous-lignes « En visant » des stats)' : '';
     const trig = cfx ? `<button class="bd-mod-trig ${eq.on ? 'on' : ''}" data-mod-trig="${s.k}"
       title="${eq.on ? 'Effet conditionnel activé (max des cumuls) : compté dans les stats' : 'Effet conditionnel non compté : cliquer pour l\'activer au maximum'}\n${esc(condFmt(cfx, (eq.r + 1) / (m.m + 1)) + aimTxt)}">${BOLT_ICO}</button>` : '';
-    return `<div class="bd-slot full rar-${m.r} kind-${s.kind} ${eq.on && cfx ? 'trig' : ''}" data-slot="${s.k}" draggable="true">
-      ${polBtn}${label}${cost}${trig}${modCard(m, eq.r, sb + ctl)}</div>`;
+    const bad = ctx.bad?.get(s.k);
+    const badTag = bad ? `<span class="bd-slot-bad" title="${esc(bad)} : impossible en jeu, non compté dans les stats">${esc(bad)} · non compté</span>` : '';
+    return `<div class="bd-slot full rar-${m.r} kind-${s.kind} ${eq.on && cfx ? 'trig' : ''} ${bad ? 'bad' : ''}" data-slot="${s.k}" draggable="true">
+      ${polBtn}${label}${cost}${trig}${badTag}${modCard(m, eq.r, sb + ctl)}</div>`;
   }
 
   // ---------- Pouvoirs de la Warframe (passif + 4 pouvoirs) ----------
@@ -2048,7 +2362,7 @@
     }
     const b = getBuild(it);
     const cap = capacity(it, b);
-    const ctx = { forma: formaSlots(it, b), cnt: setCounts(b) };
+    const ctx = { forma: formaSlots(it, b), cnt: setCounts(b), bad: modIssues(it, b) };
     const forma = ctx.forma.size;
     const slots = slotsOf(it);
     // Deuxième Aura (Jade) : affichée devant les autres, comme dans les données du jeu (Universelle, Vazarin)
@@ -2450,7 +2764,7 @@
     const it = current();
     const s = slotsOf(it).find((x) => x.k === slotKey);
     const cur = polOf(getBuild(it), s);
-    const opts = ['', 'madurai', 'vazarin', 'naramon', 'zenurik', 'unairu', 'penjaga', ...(it.cat === 'warframe' && s.kind === 'normal' ? ['umbra'] : []), 'universal'];  // universelle = Forma Omni (tous les emplacements)
+    const opts = ['', 'madurai', 'vazarin', 'naramon', 'zenurik', 'unairu', 'penjaga', ...(umbraOk(it) && s.kind === 'normal' ? ['umbra'] : []), 'universal'];  // universelle = Forma Omni (tous les emplacements)
     openPop(anchor, `<div class="bd-pop-title">Polarité de l'emplacement</div><div class="bd-pop-pols">${opts.map((p) => `
         <button class="${p === cur ? 'active' : ''}" data-pick-pol="${p}" title="${POL[p] || 'Aucune'}">${polSvg(p) || '<span class="bd-nopol"></span>'}<span>${POL[p] || 'Aucune'}${p === s.pol ? ' ·&nbsp;origine' : ''}</span></button>`).join('')}</div>`,
       { type: 'pol', slot: slotKey });
@@ -3013,6 +3327,7 @@
     const item = t.closest('[data-item]');
     if (item) { ui.sel[ui.cat] = item.dataset.item; target = null; saveUi(); closePop(); renderItems(); return refresh(); }
     if (t.closest('[data-bcmp]')) return openCompare();
+    if (t.closest('[data-bauto]')) return openAuto();
     const bc = t.closest('[data-bcopy]');
     if (bc) { e.stopPropagation(); return popCtx?.type === 'copy' ? closePop() : openCopy(bc); }
     if (t.closest('[data-badd]')) {
@@ -3484,7 +3799,7 @@
   WF.builderRefresh = () => { fixState(); closePop(); hideZoom(); render(); WF.presets?.refresh(); };
   // Accès pour l'onglet Preset (presets.js)
   WF.builderApi = { S, B, AB, INC, ITEM, MOD, ARC, CATS, POL, PG_EL, COND, SHARD, SETS, P, img, polSvg, pips, FORMA, nbOf, addBuild, MAX_BUILDS, fnum, shardText, shardBonus, shardAt, colorOf,
-    slotsOf, arcaneSlots, arcTip, modText, setMult, setCounts, condAimOnly, capacity, formaSlots, drainOf, polOf, computeStats, builds, slotState, editSlots, buildLabel,
+    slotsOf, fits, conflictSlot, umbraOk, modIssues, polBad, legalize, autoBuild, AUTO_EL, arcaneSlots, arcTip, modText, setMult, setCounts, condAimOnly, capacity, formaSlots, drainOf, polOf, computeStats, builds, slotState, editSlots, buildLabel,
     rivFam, rivId, rivLib, editLib, rivStat, rivType, rivenMod, syncRiven, abIcon, openPop, closePop, pop, tab, refreshAll: () => { target = null; render(); } };
 
 })();
