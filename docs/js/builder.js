@@ -1366,10 +1366,109 @@
       const filled = j === st.cur ? !!builds()[it.u] : !!st.saved[j];
       const tip = `${name || 'Build ' + (j + 1)}${filled ? '' : ' (vide)'}\n${j === st.cur ? 'Clic : renommer' : 'Clic : afficher ce build'}\nGlisser sur un autre : échanger`;
       return `<button class="bd-bslot ${j === st.cur ? 'active' : ''} ${filled ? 'filled' : ''}" data-bslot="${j}" draggable="true" title="${esc(tip)}">${esc(name || String(j + 1))}</button>`;
-    }).join('')}${builds()[it.u] ? `<button class="bd-bslot bd-bcopy" data-bcopy title="Copier le build affiché vers un autre emplacement">⧉</button>` : ''}${nbOf(it) < MAX_BUILDS ? '<button class="bd-bslot bd-bcopy bd-badd" data-badd title="Ajouter un build"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>' : ''}${
+    }).join('')}${filledSlots(it).length > 1 ? `<button class="bd-bslot bd-bcopy" data-bcmp title="Comparer deux builds côte à côte">⇄</button>` : ''}${builds()[it.u] ? `<button class="bd-bslot bd-bcopy" data-bcopy title="Copier le build affiché vers un autre emplacement">⧉</button>` : ''}${nbOf(it) < MAX_BUILDS ? '<button class="bd-bslot bd-bcopy bd-badd" data-badd title="Ajouter un build"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>' : ''}${
       nbOf(it) > NB_BUILDS ? `<button class="bd-bslot bd-bcopy bd-bdel" data-bdel title="Supprimer le build affiché (« ${esc(buildLabel(st, st.cur))} »)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>` : ''}</div>`;
   }
   const buildLabel = (st, j) => st.names[j] || 'Build ' + (j + 1);
+
+  // ---------- Comparaison de deux builds du même équipement (demande de l'utilisateur, 20/12/2026) ----------
+  // Fenêtre par-dessus l'appli : statistiques côte à côte (écart de B par rapport à A), puis mods, arcanes, capacité et Forma.
+  const buildAt = (it, j) => { const st = slotState(it); return j === st.cur ? builds()[it.u] || null : st.saved[j] || null; };
+  const filledSlots = (it) => Array.from({ length: nbOf(it) }, (_, j) => j).filter((j) => buildAt(it, j));
+  let cmp = null; // { a, b, diff } : emplacements comparés, « différences seulement »
+  function compareHtml(it) {
+    const st = slotState(it), A = buildAt(it, cmp.a), Bb = buildAt(it, cmp.b);
+    if (!A || !Bb) return '';
+    const f = (v, d) => (d === '%' ? `${fnum(v)} %` : d === 'x' ? `${fnum(v)}x` : d === 'm' ? `${fnum(v)} m` : d === 's' ? `${fnum(v)} s`
+      : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: typeof d === 'number' ? d : 1 }));
+    const sa = computeStats(it, A) || [], sb = computeStats(it, Bb) || [];
+    // Lignes rapprochées par titre de section puis par libellé (une section ou une ligne peut n'exister que d'un côté)
+    const rowsOf = (sec) => [...sec.rows, ...(sec.dmg ? [['Dégâts totaux', 0, sec.dmg.total, 1]] : []), ...(sec.after || [])];
+    const titles = [...new Set([...sa, ...sb].map((x) => x.title))];
+    const pick = (list, t) => list.find((x) => x.title === t);
+    let shown = 0;
+    const body = titles.map((t) => {
+      const ra = pick(sa, t) ? rowsOf(pick(sa, t)) : [], rb = pick(sb, t) ? rowsOf(pick(sb, t)) : [];
+      const labels = [...new Set([...ra, ...rb].map((x) => x[0]))];
+      const lines = labels.map((l) => {
+        const x = ra.find((y) => y[0] === l), y = rb.find((z) => z[0] === l), d = (x || y)[3], low = !!(x || y)[4];
+        if (d === 'txt') {
+          const same = x && y && x[2] === y[2];
+          if (same && cmp.diff) return '';
+          return `<tr class="${same ? 'same' : ''}"><td>${l}</td><td>${x ? esc(x[2]) : '—'}</td><td>${y ? esc(y[2]) : '—'}</td><td></td></tr>`;
+        }
+        const va = x ? x[2] : null, vb = y ? y[2] : null;
+        const same = va != null && vb != null && Math.abs(va - vb) <= 1e-6 * Math.max(1, Math.abs(va));
+        if (same && cmp.diff) return '';
+        let gap = '', cls = '';
+        if (va != null && vb != null && !same) {
+          cls = (vb > va) !== low ? 'up' : 'down';
+          gap = Math.abs(va) > 1e-9 ? pctTxt((vb / va - 1) * 100) : (vb > va ? '+' : '−') + f(Math.abs(vb - va), d);
+        }
+        return `<tr class="${same ? 'same' : cls}"><td>${l}</td><td>${va == null ? '—' : f(va, d)}</td><td>${vb == null ? '—' : f(vb, d)}</td><td>${gap}</td></tr>`;
+      }).join('');
+      if (!lines) return '';
+      shown++;
+      return `<tr class="bd-cmp-sec"><td colspan="4">${t}</td></tr>${lines}`;
+    }).join('');
+    // Équipement : mods (rang compris), arcanes, Helminth, capacité, Forma
+    const modList = (b) => slotsOf(it).map((x) => b.mods[x.k]).filter((e) => e && MOD.get(e.id)).map((e) => ({ id: e.id, r: e.r, n: MOD.get(e.id).f }));
+    const ma = modList(A), mb = modList(Bb);
+    const only = (p, q) => p.filter((m) => !q.some((o) => o.id === m.id)).map((m) => esc(m.n));
+    const rank = ma.filter((m) => mb.some((o) => o.id === m.id && o.r !== m.r)).map((m) => `${esc(m.n)} (rang ${m.r} → ${mb.find((o) => o.id === m.id).r})`);
+    const arcs = (b) => (b.arc || []).filter(Boolean).map((u) => ARC.get(u)?.f).filter(Boolean);
+    const hel = (b) => (b.hel ? AB.abilities[b.hel.u]?.n || '' : '');
+    const ca = capacity(it, A), cb = capacity(it, Bb), fa = formaSlots(it, A).size, fb = formaSlots(it, Bb).size;
+    const line = (l, a, b) => `<tr${a === b ? ' class="same"' : ''}><td>${l}</td><td>${a || '—'}</td><td>${b || '—'}</td><td></td></tr>`;
+    const opt = (sel) => filledSlots(it).map((j) => `<option value="${j}" ${j === sel ? 'selected' : ''}>${esc(buildLabel(st, j))}${j === st.cur ? ' (affiché)' : ''}</option>`).join('');
+    return `<div class="bd-cmp" role="dialog" aria-modal="true">
+      <div class="bd-cmp-head"><b>Comparer</b> <span class="muted">${esc(it.f)}</span>
+        <select class="rep-input" data-cmp="a">${opt(cmp.a)}</select>
+        <button class="task-btn" data-cmp-swap title="Inverser A et B">⇄</button>
+        <select class="rep-input" data-cmp="b">${opt(cmp.b)}</select>
+        <label class="bd-cmp-diff"><input type="checkbox" data-cmp-diff ${cmp.diff ? 'checked' : ''}> Différences seulement</label>
+        <button class="task-btn" data-cmp-close title="Fermer (Échap)">Fermer</button></div>
+      <div class="bd-cmp-scroll"><table class="bd-cmp-t">
+        <thead><tr><th></th><th>A · ${esc(buildLabel(st, cmp.a))}</th><th>B · ${esc(buildLabel(st, cmp.b))}</th><th>Écart de B</th></tr></thead>
+        <tbody>${body || `<tr><td colspan="4" class="muted">${shown ? '' : 'Aucune différence dans les statistiques.'}</td></tr>`}
+        <tr class="bd-cmp-sec"><td colspan="4">Équipement</td></tr>
+        ${line('Capacité restante', String(ca.left) + ' / ' + ca.total, String(cb.left) + ' / ' + cb.total)}
+        ${line('Forma', String(fa), String(fb))}
+        ${line('Arcanes', arcs(A).map(esc).join('<br>'), arcs(Bb).map(esc).join('<br>'))}
+        ${it.cat === 'warframe' ? line('Helminth', esc(hel(A)), esc(hel(Bb))) : ''}
+        <tr${only(ma, mb).length + only(mb, ma).length ? '' : ' class="same"'}><td>Mods différents</td><td>${only(ma, mb).join('<br>') || '—'}</td><td>${only(mb, ma).join('<br>') || '—'}</td><td></td></tr>
+        ${rank.length ? `<tr><td>Rangs différents</td><td colspan="2">${rank.join('<br>')}</td><td></td></tr>` : ''}
+        </tbody></table></div>
+      <p class="muted small bd-cmp-note">Vert : B fait mieux que A ; rouge : moins bien. Mêmes réglages que dans chaque build (arcanes ⚡, mods conditionnels, statuts sur la cible).</p></div>`;
+  }
+  function openCompare() {
+    const it = current(); if (!it) return;
+    const list = filledSlots(it); if (list.length < 2) return;
+    const cur = slotState(it).cur, a = list.includes(cur) ? cur : list[0];
+    cmp = { a, b: list.find((j) => j !== a), diff: cmp?.diff || false };
+    closePop();
+    let back = document.querySelector('.bd-cmp-back');
+    if (!back) {
+      back = document.createElement('div'); back.className = 'bd-cmp-back';
+      back.addEventListener('mousedown', (e) => { if (e.target === back) closeCompare(); });
+      back.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.dataset.cmp) cmp[t.dataset.cmp] = +t.value;
+        else if ('cmpDiff' in t.dataset) cmp.diff = t.checked;
+        else return;
+        back.innerHTML = compareHtml(current());
+      });
+      back.addEventListener('click', (e) => {
+        if (e.target.closest('[data-cmp-close]')) return closeCompare();
+        if (e.target.closest('[data-cmp-swap]')) { [cmp.a, cmp.b] = [cmp.b, cmp.a]; back.innerHTML = compareHtml(current()); }
+      });
+      document.body.appendChild(back);
+      document.addEventListener('keydown', cmpKey, true);
+    }
+    back.innerHTML = compareHtml(it);
+  }
+  const cmpKey = (e) => { if (e.key === 'Escape' && document.querySelector('.bd-cmp-back')) { e.preventDefault(); e.stopPropagation(); closeCompare(); } };
+  function closeCompare() { document.querySelector('.bd-cmp-back')?.remove(); document.removeEventListener('keydown', cmpKey, true); }
   // Copie du build affiché vers l'emplacement j (remplace son contenu), puis affichage de la copie
   async function copyBuild(it, j) {
     const st = editSlots(it);
@@ -2913,6 +3012,7 @@
     }
     const item = t.closest('[data-item]');
     if (item) { ui.sel[ui.cat] = item.dataset.item; target = null; saveUi(); closePop(); renderItems(); return refresh(); }
+    if (t.closest('[data-bcmp]')) return openCompare();
     const bc = t.closest('[data-bcopy]');
     if (bc) { e.stopPropagation(); return popCtx?.type === 'copy' ? closePop() : openCopy(bc); }
     if (t.closest('[data-badd]')) {

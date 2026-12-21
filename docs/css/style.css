@@ -1249,3 +1249,40 @@ a.task-btn { text-decoration: none; }
 .rs-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .rs-sum { margin-left: auto; font-size: .9rem; font-weight: 400; color: var(--text); }
 .rs-sum b { color: var(--gold); font-variant-numeric: tabular-nums; }
+
+/* Comparaison de deux builds (fenêtre par-dessus l'appli) */
+.bd-cmp-back { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; background: rgba(5, 7, 12, .6); }
+.bd-cmp { width: min(860px, calc(100vw - 40px)); max-height: calc(100vh - 60px); display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+  border-radius: 12px; border: 1px solid var(--line); background: rgb(22, 26, 37); box-shadow: 0 14px 40px rgba(0, 0, 0, .6); }
+.bd-cmp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bd-cmp-head > b { color: var(--gold); font-size: 1.05rem; }
+.bd-cmp-head select { max-width: 200px; }
+.bd-cmp-diff { display: flex; align-items: center; gap: 5px; margin-left: auto; font-size: .82rem; color: var(--muted); cursor: pointer; }
+.bd-cmp-scroll { overflow-y: auto; }
+.bd-cmp-t { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.bd-cmp-t th { position: sticky; top: 0; z-index: 1; background: rgb(22, 26, 37); text-align: right; padding: 6px 8px; color: var(--gold); font-weight: 600; }
+.bd-cmp-t td { padding: 4px 8px; border-top: 1px solid rgba(255, 255, 255, .05); text-align: right; vertical-align: top; }
+.bd-cmp-t td:first-child { text-align: left; color: var(--muted); }
+.bd-cmp-t tr.same td { opacity: .5; }
+.bd-cmp-t tr.up td:last-child { color: var(--ok, #8cc56a); font-weight: 600; }
+.bd-cmp-t tr.down td:last-child { color: var(--danger, #e07070); font-weight: 600; }
+.bd-cmp-t tr.bd-cmp-sec td { padding-top: 12px; text-align: left; color: var(--gold); font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; opacity: 1; }
+.bd-cmp-note { margin: 0; }
+.rs-group .task-btn { margin-left: 8px; font-size: .72rem; padding: 2px 8px; text-transform: none; letter-spacing: 0; }
+
+/* ToDo : replier / déplier un objectif ou un sous-titre */
+.goal-fold { flex: none; width: 20px; height: 20px; padding: 0; border: 0; background: none; color: var(--gold); opacity: .7; cursor: pointer;
+  font-size: 1rem; line-height: 20px; text-align: center; border-radius: 4px; transition: transform .12s; }
+.goal-fold:hover { opacity: 1; background: rgba(255, 255, 255, .06); }
+.goal-fold svg { display: block; margin: auto; pointer-events: none; }
+.goal-fold.open { transform: rotate(90deg); }
+.goal-fold-sp { flex: none; width: 20px; margin-right: -4px; }
+.goal-head .goal-fold { margin-right: -4px; }
+.goal-grp-head .goal-fold { margin-right: -4px; }
+/* Aperçu modifiable (WF.dialog.edit) */
+.dlg-btns .dlg-edit { margin-right: auto; }
+.dlg.editing { width: min(620px, calc(100vw - 40px)); }
+.dlg-ta { display: block; width: 100%; box-sizing: border-box; height: min(60vh, 520px); margin: 0 0 6px; padding: 8px 10px; resize: vertical;
+  font: inherit; font-size: .92rem; line-height: 1.4; color: var(--text); background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 8px; }
+.dlg-ta:focus { outline: none; border-color: var(--gold); }
+.dlg-hint { margin: 0 0 14px; font-size: .8rem; color: var(--muted); }
