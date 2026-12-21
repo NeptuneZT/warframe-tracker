@@ -142,12 +142,16 @@
   const ELEM_FR = {
     impact: 'Impact', puncture: 'Perforation', slash: 'Tranchant', heat: 'Feu', cold: 'Glace', electricity: 'Électrique', toxin: 'Poison',
     blast: 'Explosion', radiation: 'Radiations', gas: 'Gaz', magnetic: 'Magnétique', viral: 'Viral', corrosive: 'Corrosif', void: 'Néant', tau: 'Tau',
+    bind: 'Bind', marrow: 'Marrow', rend: 'Rend',   // Tau + physique (mise à jour 45) : pas de nom français dans les sources au 21/12/2026
   };
   const PHYS = ['impact', 'puncture', 'slash'];
   const PRIMARY_EL = ['heat', 'cold', 'electricity', 'toxin'];
   const COMBO = { 'cold+heat': 'blast', 'electricity+heat': 'radiation', 'heat+toxin': 'gas', 'cold+electricity': 'magnetic', 'cold+toxin': 'viral', 'electricity+toxin': 'corrosive' };
+  // Tau + physique : seulement avec un mod Tau ET un mod de ce type physique (notes officielles 45, wiki Bind / Marrow / Rend)
+  const TAU_COMBO = { impact: 'bind', puncture: 'marrow', slash: 'rend' };
   // Composition affichée à côté des éléments combinés : Radiations (Feu + Électrique)
-  const COMPOSE = { blast: ['heat', 'cold'], radiation: ['heat', 'electricity'], gas: ['heat', 'toxin'], magnetic: ['cold', 'electricity'], viral: ['cold', 'toxin'], corrosive: ['electricity', 'toxin'] };
+  const COMPOSE = { blast: ['heat', 'cold'], radiation: ['heat', 'electricity'], gas: ['heat', 'toxin'], magnetic: ['cold', 'electricity'], viral: ['cold', 'toxin'], corrosive: ['electricity', 'toxin'],
+    bind: ['impact', 'tau'], marrow: ['puncture', 'tau'], rend: ['slash', 'tau'] };
   const dmgIcon = (k) => `<img class="bd-dmg-ico" src="${U(`img/dmg/${k}.png`)}" alt="">`;
 
   // Mods conditionnels (sur élimination, tir à la tête, en visant…) : interrupteur ⚡ sur le mod posé (`b.mods[k].on`,
@@ -241,6 +245,8 @@
       for (const [k, v] of fx) {
         if (ELEM_FR[k] && !PHYS.includes(k)) elems.push([k, v * f]);
         else sum[k] = (sum[k] || 0) + v * f;
+        // Types physiques modifiés, dans l'ordre des emplacements : le Tau se combine au premier que l'arme possède
+        if (PHYS.includes(k) && v && !(sum.phys ||= []).includes(k)) sum.phys.push(k);
       }
     }
     return { sum, elems };
@@ -267,6 +273,8 @@
       else pending = k;
     }
     if (pending) out[pending] = (out[pending] || 0) + amt[pending];
+    const tp = elems.some(([k, v]) => k === 'tau' && v > 0) && (sum.phys || []).find((k) => out[k] > 0);
+    if (tp) { out[TAU_COMBO[tp]] = out[tp] + out.tau; delete out[tp]; delete out.tau; }
     const total = Object.values(out).reduce((a, v) => a + v, 0);
     // unit : total sans les bonus de Dégâts (Surcharge d'État additive, coTotal)
     const unit = mult > 0 ? total / mult : sum.dmg ? attackDamage(base00, { ...sum, dmg: 0 }, elems, pg).total : total;
@@ -516,7 +524,17 @@
   // Un mod à effet « en visant » actif dans le build (sous-lignes « En visant » à afficher)
   const hasAim = (it, b) => slotsOf(it).some((s) => { const eq = b.mods[s.k]; const m = eq && MOD.get(eq.id); return m && condAim(m) && condActive(m, eq, true); });
 
-  function computeStats(it, b, aim = false) {
+  // Explosions d'une arme que le build proposé peut viser (« Attaque » de la fenêtre ✦). Reconnues au nom : `fall` est aussi la baisse
+  // des dégâts avec la distance. L'attaque principale n'y est pas (déjà le choix par défaut), ni les frappes au sol,
+  // ni le lancer chargé des glaives (objectif « Attaque lourde »).
+  const RADIAL_RE = /Explosion|Radial|AoE|Detonation|Cloud|Blast|Bubble Collapse|Singularity/i;
+  const mainAtk = (atks) => atks.find((a) => /^(Normal Attack|Default|Normal)$/i.test(a.n)) || atks[0];
+  const radialsOf = (it) => { const l = it?.bs?.atk || [], m = mainAtk(l); return l.filter((a) => a !== m && RADIAL_RE.test(a.n) && !/Slam|^Charged Throw/i.test(a.n) && Object.values(a.dmg || {}).some((v) => v > 0)); };
+  // Explosion du tir principal (même cadence) : ses plombs et son chargeur comptent ; sinon tir secondaire, Forme Incarnon… sans rechargement
+  const radialShared = (it, a) => { const m = mainAtk(it.bs.atk); return Math.abs(a.spd / m.spd - 1) < 0.05 && !/Alt|Incarnon|Throw|Reload|Air Burst|Headshot|Cluster/i.test(a.n); };
+
+  // atk : nom d'une explosion visée ; sections.dps.rad = ses valeurs (mêmes clés que sections.dps)
+  function computeStats(it, b, aim = false, atk = '') {
     const bs = it.bs;
     if (!bs) return null;
     const { sum, elems } = modEffects(it, b, aim);
@@ -552,16 +570,18 @@
 
     // Évolutions Incarnon choisies : % additifs avec les mods, stats de base modifiées par attaque (incAttack)
     const chosen = incChosen(it, b);
-    let bMag = 0;
+    let bMag = 0, bAmmo = 0, sAmmo = 0;
     for (const { fx } of chosen) for (const x of fx) {
       if (x.sum) sum[x.k] = (sum[x.k] || 0) + x.v;
       else if (x.k === 'bmag') bMag += x.v;
+      else if (x.k === 'bammo') bAmmo += x.v;
+      else if (x.k === 'sammo') sAmmo = x.v;
     }
     // Canonnade semi-auto : cadence de tir fixée à celle de l'arme, bonus et malus ignorés (wiki Semi-Rifle Cannonade)
     if (Object.values(b.mods).some((e) => CANNON_RE.test(MOD.get(e.id)?.n || ''))) sum.fr = 0;
     const atks0 = bs.atk && bs.atk.length ? bs.atk : [{ n: 'Normal Attack', spd: bs.fr, cc: bs.cc, cd: bs.cd, sc: bs.sc, dmg: bs.dmg || {} }];
     const atks = atks0.map((a) => incAttack(a, chosen));
-    const main = atks.find((a) => /^(Normal Attack|Default|Normal)$/i.test(a.n)) || atks[0];
+    const main = mainAtk(atks);
     const o = main._o;
     const pg = pgOf(it, b);
     const md = attackDamage(main.dmg, sum, elems, pg);
@@ -570,10 +590,18 @@
     // Chances finales : base × mods + bonus fixe après les mods (évolutions Incarnon)
     const ccOf = (a) => a.cc * pc('cc') + (a.ccF || 0);
     const scOf = (a) => a.sc * pc('sc') + (a.scF || 0);
-    const critRows = (a) => [
+    // Bulle de « Statut », comme en jeu : chance de chaque type = chance de statut × sa part dans les dégâts
+    const scTip = (sc, d) => {
+      const l = Object.entries(d.out).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+      if (!(sc > 0) || !l.length) return '';
+      return tipBox('Chance par type de statut', 'Répartie selon la part de chaque type dans les dégâts, pour chaque projectile ou coup.', [
+        ...l.map(([k, v]) => `${dmgIcon(k)}${ELEM_FR[k] || k} : <b>${fnum(sc * 100 * v / d.total)} %</b>`),
+        ...(sc > 1 ? ['Au-dessus de 100 % au total : un statut assuré, et une chance d\'en infliger un de plus.'] : [])]);
+    };
+    const critRows = (a, d) => [
       ['Chances de critique', a._o.cc * 100, ccOf(a) * 100, '%'],
       ['Dégâts critiques', a._o.cd, cdOf(a), 'x'],
-      ['Statut', a._o.sc * 100, scOf(a) * 100, '%'],
+      ['Statut', a._o.sc * 100, scOf(a) * 100, '%', false, '', scTip(scOf(a), d)],
     ];
     const sections = [];
     sections.dps = { main: 0, inc: 0, heavy: 0, status: 0 };   // valeurs de référence (gain des mods et arcanes, GOALS)
@@ -637,6 +665,9 @@
       const b1 = burst(md.total * coF, main, fr, ms);
       const rows = [['Cadence de tir', bs.fr, fr, 2], ['Multitir', bs.ms || 1, ms, 2]];
       if (bs.mag) rows.push(['Chargeur', bs.mag, mag, 0], ['Rechargement', bs.rl, rl, 's', true]);
+      // Munitions max (réserve, chargeur non compris) : arrondi vers le bas (wiki Trick Mag / Ammo Drum) ; absentes des armes à batterie
+      const am = WF.EXTRA?.am?.[it.n];
+      if (am) rows.push([it.cat === 'archgun' ? 'Munitions max (au sol)' : 'Munitions max', am, Math.floor(((sAmmo || am) + bAmmo) * pc('ammo') + 1e-6), 0]);
       rows.push(['Dégâts par seconde', b0, b1, 0]);
       sections.dps.main = b1;
       if (bs.mag && fr > 0) {
@@ -646,6 +677,20 @@
         rows.push(statusRow(sus(b0, bs.mag, bs.fr, bs.rl), sections.dps.main));
       } else rows.push(statusRow(b0, b1));
       sections.push({ title: 'Arme', rows });
+    }
+
+    const ra = atk && atks.find((x) => x.n === atk);
+    if (ra) {
+      const dr = attackDamage(ra.dmg, sum, elems, pg), c = coOf(it, ra), tot = coTotal(dr, c, co, coN, sum);
+      let v = tot * (1 + ccOf(ra) * (cdOf(ra) - 1));   // dégâts moyens d'une explosion (mêlée : on s'arrête là)
+      const f = melee ? bs.fr : ra.spd * pc('fr');
+      if (!melee) {
+        const own = radialShared(it, ra);
+        v *= f * pc('ms') * (own ? bs.ms || 1 : WF.EXTRA?.inc?.[it.n]?.[ra.n] || 1);
+        if (own && bs.mag && f > 0) { const t = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))) / f; v *= t / (t + bs.rl / pc('rl')); }
+      }
+      const st = statusRatio(dr, sum, elems, scOf(ra), ccOf(ra), f);
+      sections.dps.rad = { main: v, status: v * (1 + st.r * (tot ? dr.total / tot : 1)), inc: 0, heavy: 0, el: dr.out };
     }
 
     // Une section par attaque (attaque normale, lancer, attaque radiale…), sans les doublons ni les frappes au sol
@@ -660,7 +705,7 @@
       if (seen.has(title)) continue;
       seen.add(title);
       const d = attackDamage(a.dmg, sum, elems, pg);
-      const rows = critRows(a);
+      const rows = critRows(a, d);
       // Forme Incarnon : sa cadence, ses plombs (wiki, WF.EXTRA.inc) et son DPS, explosion du même tir comprise
       if (!melee && incDirect(a)) {
         const same = new Set([a.n, a.n + ' AoE', a.n + ' Radial Attack', a.n.replace(/ Attack$/, ' Radial Attack')]);
@@ -754,7 +799,7 @@
   const STATUS_NOTE = 'Estimation : suppose que la cible survit assez longtemps pour subir tous les effets. Non comptés : Viral, Magnétique, Corrosif et l\'armure de la cible.';
   const goalsOf = (it) => (!it || ['warframe', 'archwing'].includes(it.cat) ? [] : Object.keys(GOALS).filter((g) => g !== 'heavy' || it.bs?.heavy));
   const goalOf = (it) => (goalsOf(it).includes(ui.goal) ? ui.goal : 'dps');
-  const dpsVal = (it, b, aim) => computeStats(it, b, aim)?.dps || null;
+  const dpsVal = (it, b, aim, atk) => { const d = computeStats(it, b, aim, atk)?.dps; return (atk ? d?.rad : d) || null; };
   function dpsGains(it, b, list) {
     const out = new Map();
     if (!it || it.cat === 'warframe' || it.cat === 'archwing') return out;
@@ -995,6 +1040,7 @@
     else if ((m = /^Increase Base Status Chance by \+?([\d.]+)%?\.?$/i.exec(l))) fx.push({ k: 'bsc', v: n(m[1]), sc: lsc });
     else if ((m = /^Increase Base Critical Damage Multiplier by \+?([\d.]+)x?\.?$/i.exec(l))) fx.push({ k: 'bcd', v: n(m[1]), sc: lsc });
     else if ((m = /^(?:Increase Base Magazine Capacity by \+?([\d.]+)|\+?([\d.]+) Base Magazine Capacity)\.?$/i.exec(l))) fx.push({ k: 'bmag', v: n(m[1] ?? m[2]), sc: lsc });
+    else if ((m = /^Increase Base Ammo Capacity (by|to) \+?([\d.]+?)\.?$/i.exec(l))) fx.push({ k: m[1] === 'by' ? 'bammo' : 'sammo', v: n(m[2]), sc: lsc });
     else if ((m = /^([+-]?[\d.]+)% (Critical Chance|Status Chance)\.?$/i.exec(l))) fx.push({ k: /Crit/i.test(m[2]) ? 'fcc' : 'fsc', v: n(m[1]), sc: lsc });
     else if ((m = /^([+-]?[\d.]+)% (Reload Speed|Fire Rate|Attack Speed|Magazine Capacity|Multishot|Critical Damage|Status Duration)\.?$/i.exec(l)))
       fx.push({ k: INC_SUM[Object.keys(INC_SUM).find((x) => x.toLowerCase() === m[2].toLowerCase())], v: n(m[1]), sum: true });
@@ -1002,10 +1048,10 @@
     else if ((m = /^([+-]?[\d.]+)% Direct Damage per Status Type affecting the target\.?$/i.exec(l))) fx.push({ k: 'co', v: n(m[1]) });
   }
   const INC_LBL = { bdmg: 'dégâts de base', bcc: '% de critique de base', bsc: '% de statut de base', bcd: 'x multiplicateur critique de base',
-    bmag: ' au chargeur de base', fcc: ' % de critique (après les mods)', fsc: ' % de statut (après les mods)', rl: ' % de rechargement',
+    bmag: ' au chargeur de base', bammo: ' aux munitions max de base', sammo: ' munitions max de base', fcc: ' % de critique (après les mods)', fsc: ' % de statut (après les mods)', rl: ' % de rechargement',
     fr: ' % de cadence / vitesse', mag: ' % de chargeur', ms: ' % de multitir', cd: ' % de dégâts critiques', sdur: ' % de durée de statut',
     rngf: ' m de portée', co: ' % de dégâts par statut' };
-  const incFxText = (fx) => fx.map((x) => `${x.v > 0 ? '+' : ''}${fnum(x.v)}${['bdmg'].includes(x.k) ? ' ' : ''}${INC_LBL[x.k]}${x.sc === 'normal' ? ' (forme normale)' : x.sc === 'inc' ? ' (Forme Incarnon)' : ''}`).join(', ');
+  const incFxText = (fx) => fx.map((x) => `${x.v > 0 && x.k !== 'sammo' ? '+' : ''}${fnum(x.v)}${['bdmg'].includes(x.k) ? ' ' : ''}${INC_LBL[x.k]}${x.sc === 'normal' ? ' (forme normale)' : x.sc === 'inc' ? ' (Forme Incarnon)' : ''}`).join(', ');
   // Évolutions choisies du build : [{ pk, fx }]
   function incChosen(it, b) {
     const pg = INC.pages[INC.items[it.n]];
@@ -1025,7 +1071,7 @@
     const isInc = /Incarnon/i.test(a.n || '');
     const out = { ...a, dmg: { ...a.dmg }, _o: a, ccF: 0, scF: 0 };
     for (const { fx } of chosen) for (const x of fx) {
-      if (x.sum || x.k === 'co' || x.k === 'bmag') continue;
+      if (x.sum || x.k === 'co' || /^(bmag|bammo|sammo)$/.test(x.k)) continue;
       if ((x.sc === 'normal' && isInc) || (x.sc === 'inc' && !isInc)) continue;
       if (x.k === 'bdmg') {
         const tot = Object.values(out.dmg).reduce((s, v) => s + v, 0);
@@ -1180,7 +1226,7 @@
   const RIV_FX = {
     WeaponDamageAmountMod: 'dmg', WeaponMeleeDamageMod: 'dmg', WeaponCritChanceMod: 'cc', WeaponCritDamageMod: 'cd',
     WeaponStunChanceMod: 'sc', WeaponProcTimeMod: 'sdur', WeaponFireIterationsMod: 'ms', WeaponFireRateMod: 'fr',
-    WeaponClipMaxMod: 'mag', WeaponReloadSpeedMod: 'rl', WeaponMeleeRangeIncMod: 'rngf',
+    WeaponClipMaxMod: 'mag', WeaponAmmoMaxMod: 'ammo', WeaponReloadSpeedMod: 'rl', WeaponMeleeRangeIncMod: 'rngf',
     WeaponImpactDamageMod: 'impact', WeaponArmorPiercingDamageMod: 'puncture', WeaponSlashDamageMod: 'slash',
     WeaponFireDamageMod: 'heat', WeaponFreezeDamageMod: 'cold', WeaponElectricityDamageMod: 'electricity', WeaponToxinDamageMod: 'toxin',
     WeaponGasDamageMod: 'gas', WeaponCorrosiveDamageMod: 'corrosive', WeaponViralDamageMod: 'viral',
@@ -1493,10 +1539,26 @@
     electricity: { l: 'Électrique', ok: ['electricity'] },
     toxin: { l: 'Poison', ok: ['toxin'] },
     cold: { l: 'Froid', ok: ['cold'] },
+    // req = types dont un mod est imposé ; les autres éléments restent libres
+    impact: { l: 'Impact', req: ['impact'] },
+    puncture: { l: 'Perforation', req: ['puncture'] },
+    slash: { l: 'Tranchant', req: ['slash'] },
+    tau: { l: 'Tau', req: ['tau'] },
+    bind: { l: 'Bind (Tau + Impact)', req: ['impact', 'tau'] },
+    marrow: { l: 'Marrow (Tau + Perforation)', req: ['puncture', 'tau'] },
+    rend: { l: 'Rend (Tau + Tranchant)', req: ['slash', 'tau'] },
     none: { l: 'Aucun élément ajouté', ok: [] },
   };
+  const fxHas = (m, k) => (m.fx || []).some(([x, v]) => x === k && v > 0);
+  // Modèle possible sur cette attaque : type physique présent dans ses dégâts de base (un mod n'en crée pas) et mod posable
+  function autoElOk(it, key, a) {
+    const req = AUTO_EL[key]?.req; if (!req) return !!AUTO_EL[key];
+    const pg = pgOf(it, getBuild(it)), dmg = (a || mainAtk(it.bs?.atk || []))?.dmg || it.bs?.dmg || {};
+    return req.every((k) => (k === 'tau' || dmg[k] > 0 || pg?.k === k) && B.mods.some((m) => !m.riv && fxHas(m, k) && anyFit(it, m) && !condAimOnly(m)));
+  }
   function autoBuild(it, o = {}) {
-    const goal = goalsOf(it).includes(o.goal) ? o.goal : 'dps', gk = GOALS[goal].k, maxF = o.forma ?? 6, el = AUTO_EL[o.el] || AUTO_EL.free;
+    const ra = radialsOf(it).find((x) => x.n === o.atk), atk = ra ? ra.n : '';   // explosion visée (sinon attaque principale)
+    const goal = goalsOf(it).includes(o.goal) && !(atk && o.goal === 'heavy') ? o.goal : 'dps', gk = GOALS[goal].k, maxF = o.forma ?? 6, elK = autoElOk(it, o.el, ra) ? o.el : 'free', el = AUTO_EL[elK];
     const src = getBuild(it), slots = slotsOf(it);
     const stance = slots.find((s) => s.kind === 'stance');
     const base = { ...JSON.parse(JSON.stringify(src)), mods: {}, pol: {} };
@@ -1510,7 +1572,7 @@
     }
     const free = slots.filter((s) => s.kind === 'normal' || s.kind === 'exilus');
     // Éléments permis : ceux du modèle (composés = leurs deux éléments de base), plus ceux de l'arme elle-même
-    const main = (it.bs.atk || []).find((x) => /^(Normal Attack|Default|Normal)$/i.test(x.n)) || it.bs.atk?.[0] || { dmg: it.bs.dmg || {} };
+    const main = ra || mainAtk(it.bs.atk || []) || { dmg: it.bs.dmg || {} };
     const innate = Object.keys(main.dmg || {}).filter((k) => !PHYS.includes(k));
     const pg = pgOf(it, base); if (pg) innate.push(pg.k);
     const okEnd = el.ok && new Set([...el.ok, ...innate]);
@@ -1520,13 +1582,14 @@
       && (m.fx?.length || COND[m.n] || heavyFx(m).length || /Damage per Status Type/i.test(m.e || ''))
       && free.some((s) => fits(it, m, s)) && (!okMod || elOf(m).every((k) => okMod.has(k))));
     const entry = (m) => ({ id: m.u, r: m.rr ?? m.m, ...(COND[m.n] ? { on: true } : {}) });
-    const need = [];
+    const need = []; let reqOn = false;
     const val = (b) => {
-      const d = dpsVal(it, b, false);
+      const d = dpsVal(it, b, false, atk);
       if (!d || !(d[gk] > 0)) return 0;
       if (okEnd && Object.keys(d.el || {}).some((k) => !PHYS.includes(k) && d.el[k] > 0 && !okEnd.has(k))) return -1;
       // Élément composé demandé et déjà obtenu : il doit rester (le calcul ne compte pas Viral / Corrosif, un échange le retirerait)
       if (need.some((k) => !(d.el?.[k] > 0))) return -1;
+      if (reqOn && !el.req.every((k) => Object.values(b.mods).some((e) => fxHas(MOD.get(e.id), k)))) return -1;
       return d[gk];
     };
     // Capacité estimée : polarités d'origine (Universelle comprise), puis les « maxF » plus grosses économies par Forma
@@ -1557,7 +1620,7 @@
     // Pour chaque élément de base : les 3 mods qui rapportent le plus seuls (éléments non contrôlés pour ce classement)
     const pairs = [];
     if (el.ok) {
-      const solo = (m) => { const s = free.find((x) => fits(it, m, x)); const d = s && dpsVal(it, { ...base, mods: { ...base.mods, [s.k]: entry(m) } }, false); return d ? d[gk] : 0; };
+      const solo = (m) => { const s = free.find((x) => fits(it, m, x)); const d = s && dpsVal(it, { ...base, mods: { ...base.mods, [s.k]: entry(m) } }, false, atk); return d ? d[gk] : 0; };
       const top = {};
       for (const k of PRIMARY_EL) top[k] = cands.filter((m) => { const e = elOf(m); return e.length === 1 && e[0] === k; }).map((m) => [m, solo(m)]).sort((x, y) => y[1] - x[1]).slice(0, 3).map((x) => x[0]);
       for (const c of el.ok) if (COMPOSE[c]) for (const m1 of top[COMPOSE[c][0]]) for (const m2 of top[COMPOSE[c][1]]) pairs.push([m1, m2]);
@@ -1579,6 +1642,19 @@
         }
       }
       if (best) { b = best.b; cur = best.v; need.push(c); }
+    }
+    // Type physique, Tau ou leur combinaison : le meilleur mod (ou la meilleure paire) est posé d'abord et gardé
+    if (el.req) {
+      const solo = (m) => { const s = free.find((x) => fits(it, m, x)); return s ? val({ ...base, mods: { ...base.mods, [s.k]: entry(m) } }) : 0; };
+      const tops = el.req.map((k) => cands.filter((m) => fxHas(m, k)).map((m) => [m, solo(m)]).sort((x, y) => y[1] - x[1]).slice(0, 5).map((x) => x[0]));
+      need.push(elK); reqOn = true;
+      let best = null;
+      const put = (b0, i) => {
+        if (i === tops.length) { if (capLeft(b0) >= 0) { const v = val(b0); evals++; if (v > 0 && (!best || v > best.v)) best = { v, b: b0 }; } return; }
+        for (const m of tops[i]) if (!usedIds(b0).has(m.u) && !conflictSlot(b0, m)) for (const s of placeOpts(b0, m)) put({ ...b0, mods: { ...b0.mods, [s.k]: entry(m) } }, i + 1);
+      };
+      put(b, 0);
+      if (best) { b = best.b; cur = best.v; } else { need.pop(); reqOn = false; }
     }
     // 1) Ajouts successifs du mod (ou de la paire) qui rapporte le plus ; 2) échanges ; 3) un mod cher contre deux moins chers
     for (let round = 0; round < 3; round++) {
@@ -1657,19 +1733,26 @@
       b = { ...b, mods: drop.mods }; cur = drop.v; fmt = bestFormat(it, b);
     }
     b = { ...b, pol: fmt.pol };
-    return { b, v: cur, goal, gk, forma: fmt.f, left: fmt.left, umbra: fmt.umbra, evals, el: dpsVal(it, b, false)?.el || {},
+    return { b, v: cur, goal, gk, atk, elK, forma: fmt.f, left: fmt.left, umbra: fmt.umbra, evals, el: dpsVal(it, b, false, atk)?.el || {},
       stance: addedStance && { m: addedStance, cap: -drainOf(addedStance, addedStance.m, stance.pol, 'stance').v } };
   }
   // Fenêtre « Proposer un build » : réglages, aperçu recalculé à chaque changement, ajout dans un emplacement vide (jamais d'écrasement)
   let auto = null;   // { goal, el, forma, cond, r }
-  const AUTO_GOAL_L = { dps: 'DPS (dégâts directs, critiques)', status: 'DPS avec statuts', heavy: 'Attaque lourde' };
+  const AUTO_GOAL_L = { dps: 'DPS sans les statuts', status: 'DPS avec statuts', heavy: 'Attaque lourde' };
+  const AUTO_GOAL_RAD = { dps: 'Explosion sans les statuts', status: 'Explosion avec statuts' };   // attaque radiale visée
   const freeBuildSlot = (it) => Array.from({ length: nbOf(it) }, (_, j) => j).find((j) => !buildAt(it, j));
   function autoHtml(it) {
     const r = auto.r, st = slotState(it), cur = builds()[it.u];
+    const n0 = (x) => Math.round(x).toLocaleString('fr-FR');
     // Build affiché compté avec les mêmes règles que la proposition : effets sous condition tous actifs (ou tous éteints)
     const same = cur && JSON.parse(JSON.stringify(getBuild(it)));
     if (same) for (const e of Object.values(same.mods)) { const m = MOD.get(e.id); if (m && COND[m.n]) e.on = !!auto.cond; }
-    const v0 = same ? dpsVal(it, same, false)?.[GOALS[r.goal].k] : null;
+    const v0 = same ? dpsVal(it, same, false, r.atk)?.[GOALS[r.goal].k] : null;
+    // Explosions visables ; nom des données (anglais) seulement s'il faut les distinguer
+    const rads = radialsOf(it), melee = ['melee', 'archmelee'].includes(modCat(it));
+    const radL = (a) => `Attaque radiale : ${n0(Object.values(a.dmg).reduce((s, v) => s + v, 0))} de base${rads.length > 1 ? ` (${a.n.replace(/Incarnon Form/i, 'Forme Incarnon')})` : ''}`;
+    const ra = r.atk && rads.find((a) => a.n === r.atk);
+    const goalL = !ra ? GOALS[r.goal].l : (melee ? 'Dégâts moyens d\'une explosion' : 'DPS de l\'explosion') + (r.goal === 'status' ? ' avec statuts' : '');
     const sel = (k, list) => `<select class="rep-input" data-auto="${k}">${list.map(([v, l]) => `<option value="${v}" ${String(auto[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     const rows = slotsOf(it).filter((s) => s.kind === 'normal' || s.kind === 'exilus').map((s) => {
       const e = r.b.mods[s.k], m = e && MOD.get(e.id);
@@ -1677,39 +1760,40 @@
       return `<tr${m ? '' : ' class="same"'}><td>${s.kind === 'exilus' ? 'Exilus' : 'Emplacement ' + (+s.k.slice(1) + 1)}</td><td class="bd-prop-pol">${p ? polSvg(p) : ''}</td>
         <td>${m ? `${esc(m.f)}${COND[m.n] ? ' <span class="bd-prop-cond" title="Effet sous condition, compté au maximum">⚡</span>' : ''}` : '—'}</td><td>${m ? 'rang ' + e.r : ''}</td></tr>`;
     }).join('');
-    const els = Object.entries(r.el).filter(([k, v]) => v > 0 && !PHYS.includes(k)).sort((x, y) => y[1] - x[1]).map(([k]) => `${dmgIcon(k)} ${ELEM_FR[k] || k}`).join(' · ') || 'aucun';
+    const els = Object.entries(r.el).filter(([k, v]) => v > 0 && (!PHYS.includes(k) || r.elK === k)).sort((x, y) => y[1] - x[1]).map(([k]) => `${dmgIcon(k)} ${ELEM_FR[k] || k}`).join(' · ') || 'aucun';
     const nb = Object.keys(r.b.mods).filter((k) => /^s\d|exilus/.test(k)).length;
     const j = freeBuildSlot(it), canAdd = nb && (j != null || nbOf(it) < MAX_BUILDS);
-    const n0 = (x) => Math.round(x).toLocaleString('fr-FR');
     return `<div class="bd-cmp bd-prop" role="dialog" aria-modal="true">
       <div class="bd-cmp-head"><b>Proposer un build</b> <span class="muted">${esc(it.f)}</span>
         <button class="task-btn" data-auto-close title="Fermer (Échap)" style="margin-left:auto">Fermer</button></div>
       <div class="bd-prop-opts">
-        <label>Objectif ${sel('goal', goalsOf(it).map((g) => [g, AUTO_GOAL_L[g]]))}</label>
-        <label>Éléments ${sel('el', Object.entries(AUTO_EL).map(([k, x]) => [k, x.l]))}</label>
+        ${rads.length ? `<label>Attaque ${sel('atk', [['', 'Tir principal'], ...rads.map((a) => [a.n, radL(a)])].map((x) => (melee && !x[0] ? ['', 'Attaque principale'] : x)))}</label>` : ''}
+        <label>Objectif ${sel('goal', goalsOf(it).filter((g) => !(ra && g === 'heavy')).map((g) => [g, (ra ? AUTO_GOAL_RAD : AUTO_GOAL_L)[g]]))}</label>
+        <label>Éléments ${sel('el', Object.entries(AUTO_EL).filter(([k]) => autoElOk(it, k, ra)).map(([k, x]) => [k, x.l]))}</label>
         <label>Forma au plus ${sel('forma', Array.from({ length: 11 }, (_, i) => [i, String(i)]))}</label>
         <label class="bd-cmp-diff"><input type="checkbox" data-auto="cond" ${auto.cond ? 'checked' : ''}> Mods sous condition (Galvanisés, sur élimination…)</label>
       </div>
       <div class="bd-cmp-scroll">${nb ? `<table class="bd-cmp-t bd-prop-t"><tbody>${rows}</tbody></table>
         <div class="bd-prop-sum">
-          <span>${GOALS[r.goal].l} : <b>${n0(r.v)}</b>${v0 ? ` <span class="${r.v >= v0 ? 'up' : 'down'}">(${pctTxt((r.v / v0 - 1) * 100)} par rapport à « ${esc(buildLabel(st, st.cur))} »${auto.cond ? ', effets sous condition comptés pareil' : ''})</span>` : ''}</span>
+          <span>${goalL} : <b>${n0(r.v)}</b>${v0 ? ` <span class="${r.v >= v0 ? 'up' : 'down'}">(${pctTxt((r.v / v0 - 1) * 100)} par rapport à « ${esc(buildLabel(st, st.cur))} »${auto.cond ? ', effets sous condition comptés pareil' : ''})</span>` : ''}</span>
           <span>Forma : <b>${r.forma}</b>${r.umbra ? ` (dont ${r.umbra} Umbra)` : ''} · capacité restante <b>${r.left}</b></span>
           <span>Éléments : ${els}</span>
           ${r.stance ? `<span class="muted">Posture ajoutée pour la capacité : ${esc(r.stance.m.f)} (+${r.stance.cap}), à changer selon ton goût.</span>` : ''}</div>`
         : '<p class="muted">Le calcul ne trouve aucun mod utile pour cet objectif (dégâts de cette arme non calculés).</p>'}</div>
       <p class="muted small bd-cmp-note">Mods choisis par le calcul de la colonne des stats, au rang maximum. Pas de Riven ; arcanes, posture, fragments et réglages repris du build affiché.
-        Viral, Magnétique, Corrosif et l'armure des ennemis ne sont pas comptés : imposer un de ces éléments peut baisser le chiffre, alors qu'il reste utile en jeu.</p>
+        Viral, Magnétique, Corrosif, Tau (et Bind, Marrow, Rend) et l'armure des ennemis ne sont pas comptés : imposer un de ces éléments peut baisser le chiffre, alors qu'il reste utile en jeu.${ra ? `<br>Explosion : seuls ses dégâts comptent, sur une cible au centre${melee || radialShared(it, ra) ? '' : ', sans le rechargement'}. Le rayon et le nombre d'ennemis touchés ne sont pas comptés, donc les mods de rayon ne sont pas proposés.` : ''}</p>
       <div class="bd-prop-btns"><button class="btn ghost" data-auto-close>Annuler</button>
         <button class="btn" data-auto-add ${canAdd ? '' : 'disabled'}>${j != null ? `Ajouter dans « ${esc(buildLabel(st, j))} »` : 'Ajouter dans un nouveau build'}</button></div></div>`;
   }
   function autoRun(it) {
     const back = document.querySelector('.bd-cmp-back.bd-prop-back');
     auto.r = autoBuild(it, auto);
+    auto.goal = auto.r.goal; auto.el = auto.r.elK;   // choix impossibles sur cette attaque (attaque lourde, type physique absent) : retour au défaut
     if (back) back.innerHTML = autoHtml(it);
   }
   function openAuto() {
     const it = current(); if (!it || !goalsOf(it).length) return;
-    auto = { goal: goalOf(it), el: auto?.el || 'free', forma: auto?.forma ?? 6, cond: auto?.cond ?? true };
+    auto = { goal: goalOf(it), atk: '', el: auto?.el || 'free', forma: auto?.forma ?? 6, cond: auto?.cond ?? true };
     closePop();
     const back = document.createElement('div'); back.className = 'bd-cmp-back bd-prop-back';
     back.addEventListener('mousedown', (e) => { if (e.target === back) closeAuto(); });
@@ -1735,7 +1819,7 @@
     if (j == null) j = addBuild(it);
     if (j == null) return;
     const st = editSlots(it), b = JSON.parse(JSON.stringify(auto.r.b));
-    const name = 'Auto ' + (auto.el !== 'free' ? AUTO_EL[auto.el].l : GOALS[auto.r.goal].l);
+    const name = (auto.r.atk ? 'Rad. ' : 'Auto ') + (auto.el !== 'free' ? AUTO_EL[auto.el].l.replace(/ \(.*/, '') : GOALS[auto.r.goal].l);
     if (j === st.cur) builds()[it.u] = b; else st.saved[j] = b;
     st.names[j] = name.slice(0, 24);
     switchBuild(it, j);
@@ -3799,7 +3883,7 @@
   WF.builderRefresh = () => { fixState(); closePop(); hideZoom(); render(); WF.presets?.refresh(); };
   // Accès pour l'onglet Preset (presets.js)
   WF.builderApi = { S, B, AB, INC, ITEM, MOD, ARC, CATS, POL, PG_EL, COND, SHARD, SETS, P, img, polSvg, pips, FORMA, nbOf, addBuild, MAX_BUILDS, fnum, shardText, shardBonus, shardAt, colorOf,
-    slotsOf, fits, conflictSlot, umbraOk, modIssues, polBad, legalize, autoBuild, AUTO_EL, arcaneSlots, arcTip, modText, setMult, setCounts, condAimOnly, capacity, formaSlots, drainOf, polOf, computeStats, builds, slotState, editSlots, buildLabel,
+    radialsOf, radialShared, slotsOf, fits, conflictSlot, umbraOk, modIssues, polBad, legalize, autoBuild, AUTO_EL, autoElOk, arcaneSlots, arcTip, modText, setMult, setCounts, condAimOnly, capacity, formaSlots, drainOf, polOf, computeStats, builds, slotState, editSlots, buildLabel,
     rivFam, rivId, rivLib, editLib, rivStat, rivType, rivenMod, syncRiven, abIcon, openPop, closePop, pop, tab, refreshAll: () => { target = null; render(); } };
 
 })();
