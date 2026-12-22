@@ -4730,9 +4730,10 @@ function rivenPopHtml(it, id) {
       <div class="bd-pop-title">Mod Riven — ${esc(it.f)} <small class="muted">${esc(RIV.types[rivType(it)]?.f || '')}</small></div>
       <label class="bd-riv-name">Nom <input class="rep-input" id="bd-riv-n" maxlength="24" placeholder="Mod Riven (ex. Visi-critacan)" value="${esc(rv.n || '')}"></label>
       ${
-        window.wfLive?.ocrRiven
+        rivOcr()
           ? `<div class="bd-riv-paste" data-riv-paste tabindex="0" title="Capture de la carte Riven prise en jeu (touche Impr. écran, outil Capture…) : Ctrl+V ici, ou glisser le fichier image">
-        <strong>Coller une capture de la carte</strong> <span class="muted">Ctrl+V ou glisser l'image ici</span></div>
+        <strong>Coller une capture de la carte</strong> <span class="muted">Ctrl+V ou glisser l'image ici</span>${WF.ocrWeb ? '<label class="bd-riv-file">ou choisir une image<input type="file" accept="image/*" data-riv-file hidden></label>' : ''}</div>
+        <p class="muted small bd-riv-help">Écarte la souris du texte de la carte avant la capture : sinon la lecture peut être fausse.</p>
         <p class="muted small bd-riv-ocr" id="bd-riv-ocr"></p>`
           : ''
       }
@@ -4823,11 +4824,13 @@ function rivUpdate(it) {
 // Lecture d'une capture de carte Riven.
 
 // ---------- Lecture d'une capture de carte Riven (collée ou glissée) ----------
-// Image préparée ici (agrandie, texte clair → noir sur blanc), lue par l'OCR de Windows (electron/ocr.js),
+// Image préparée ici (agrandie, texte clair → noir sur blanc), lue par l'OCR de Windows dans l'appli (electron/ocr.js),
+// par Tesseract dans la page web (tools/web/lecture.js) : même réponse, { variants: [[{ t, w: mots avec position }]] },
 // puis le texte est analysé : nom, stats (valeur + libellé rapproché des libellés FR des Riven). Polarité, coût et
 // rang ne sont pas lus (à vérifier dans la fenêtre).
 // Variantes envoyées à l'OCR (il saute parfois une valeur selon la taille du texte ; image ≤ 2 600 px) :
 // carte recadrée = image entière ×1, ×1,5, ×2 ; capture d'écran entière = morceaux de 1 000 px ×2 et de 2 400 px ×1.
+const rivOcr = () => window.wfLive?.ocrRiven || WF.ocrWeb || null; // lecteur de texte disponible, ou null
 async function rivVariants(bmp) {
   const W = bmp.width,
     H = bmp.height,
@@ -4948,7 +4951,9 @@ function rivStripVal(lines) {
     .replace(/o(?=[,.]\d)/gi, '0')
     .replace(/(\d)\s+(?=[\d,.])/g, '$1')
     .replace(/([,.])\s+(\d)/g, '$1$2');
-  let m = t.match(/([+\-−–x×])\s?(\d{1,3})[.,](\d)/i);
+  let m = t.match(/([x×])\s?(\d)[.,](\d{1,2})/i); // multiplicateur de faction : deux décimales (« x0,67 »)
+  if (m) return [m[1] + m[2] + ',' + m[3], m[3].length + 1];
+  m = t.match(/([+\-−–x×])\s?(\d{1,3})[.,](\d)/i);
   if (m) return [m[1] + m[2] + ',' + m[3], 2];
   m = t.match(/([+\-−–])\s?(\d{1,3})\s?(?:%|0\/0)/);
   return m ? [m[1] + m[2], 1] : null;
@@ -4969,7 +4974,7 @@ async function rivSecondPass(bmp) {
   const [c0, g0] = cv(W * sc, H * sc);
   g0.drawImage(bmp, 0, 0, c0.width, c0.height);
   rivFilter(c0, g0, 'soft');
-  const first = await window.wfLive.ocrRiven([c0.toDataURL('image/png')]);
+  const first = await rivOcr()([c0.toDataURL('image/png')]);
   const rows = first.variants?.[0] || [];
   const zones = [],
     ims = [];
@@ -5017,7 +5022,7 @@ async function rivSecondPass(bmp) {
     if (d > hmed * 1.9 && d < hmed * 3) add({ i, hole: true }, box[i].y + d / 2, W, hmed, RIV_HOLE);
   });
   if (!zones.length) return null;
-  const res = await window.wfLive.ocrRiven(ims);
+  const res = await rivOcr()(ims);
   if (!res.variants) return null;
   const best = (cnt) => Object.entries(cnt).sort((p, q) => q[1] - p[1])[0];
   const out = rows.map((l) => [l.t]);
@@ -5037,6 +5042,46 @@ async function rivSecondPass(bmp) {
     else if (best(lab)) out[z.i].push(`${top[0]}% ${best(lab)[0]}`);
   }
   return out.flat();
+}
+// Capture d'écran entière : carte repérée par ses valeurs (« +213,3% », « -97,7% »… empilées), puis découpée. null = pas trouvée.
+async function rivFindCard(bmp) {
+  const W = bmp.width,
+    H = bmp.height,
+    VAL = /^[+−–x-]\d{1,3}([.,]\d+)?%?$/;
+  let best = [];
+  for (let x = 0; x < W && (!x || W - x >= 400); x += 1280) {
+    const c = document.createElement('canvas');
+    c.width = Math.min(1600, W - x);
+    c.height = H;
+    const g = c.getContext('2d');
+    g.drawImage(bmp, -x, 0);
+    rivFilter(c, g, 'gray');
+    const res = await rivOcr()([c.toDataURL('image/png')]);
+    const vals = (res.variants?.[0] || [])
+      .flatMap((l) => l.w)
+      .filter((q) => VAL.test(q.t) && q.h > 8)
+      .map((q) => ({ ...q, x: q.x + x }));
+    for (const o of vals) {
+      const near = vals.filter((p) => Math.abs(p.x - o.x) < o.h * 6 && Math.abs(p.y - o.y) < o.h * 12);
+      if (near.length > best.length) best = near;
+    }
+  }
+  if (best.length < 2) return null;
+  const h = best.map((o) => o.h).sort((p, q) => p - q)[best.length >> 1], // hauteur d'une ligne : donne la taille de la carte
+    top = Math.min(...best.map((o) => o.y)),
+    bottom = Math.max(...best.map((o) => o.y)),
+    x = Math.max(0, Math.min(...best.map((o) => o.x)) - h * 5),
+    y = Math.max(0, top - h * 5),
+    w = Math.min(W - x, h * 21),
+    hh = Math.min(H - y, bottom - top + h * 13),
+    z = Math.min(1, 1400 / Math.max(w, hh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * z);
+  c.height = Math.round(hh * z);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, x, y, w, hh, 0, 0, c.width, c.height);
+  return createImageBitmap(c);
 }
 // Rang déduit des valeurs : celui qui met le plus de stats dans leur fourchette (à égalité : le plus haut)
 function rivGuessRank(st) {
@@ -5100,7 +5145,8 @@ const lev1 = (a, b) => {
   return a.slice(i + (a.length >= b.length ? 1 : 0)) === b.slice(i + (b.length >= a.length ? 1 : 0));
 };
 function rivMatchStat(it, label) {
-  const w = ocrWords(label);
+  // « Dégâts Crit▮ues » (souris posée sur le mot) = Dégâts Critiques, pas Dégâts
+  const w = ocrWords(label.replace(/(d[ée]g[âa]ts)\s+\W*crit.*$/i, '$1 Critiques'));
   let best = null,
     bs = 0;
   for (const s of rivStats(it)) {
@@ -5134,7 +5180,7 @@ function rivMerge(it, all) {
   const vote = (vk, x) => {
     if (x.v == null) return;
     const key = (x.x ? 'x' : x.neg ? '-' : '+') + x.v;
-    vk[key] = (vk[key] || 0) + 1 + (/\./.test(x.v) ? 10 : 0);
+    vk[key] = (vk[key] || 0) + 1 + (/\./.test(x.v) ? 10 : 0) + (x.x && /\.\d\d$/.test(x.v) ? 10 : 0);
   };
   for (let i = 0; i < L; i++) {
     const sk = {},
@@ -5156,6 +5202,12 @@ function rivMerge(it, all) {
   }
   return st;
 }
+// Nom d'un Riven = « Visi-gelicak » ou « Cronican », sans accent : signes parasites de la lecture retirés
+function rivCleanName(s) {
+  const t = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const m = t.match(/([A-Z][a-z]{2,})\s*-+\s*(?:[a-z]{1,2}\s+)?([a-z]{3,})/);
+  return m ? `${m[1]}-${m[2]}` : t.match(/[A-Z][a-z]{3,}/)?.[0] || ''; // rien de plausible : nom laissé tel quel dans la fenêtre
+}
 function rivFromOcr(it, lines) {
   const clean = lines.map((l) =>
     l
@@ -5173,8 +5225,9 @@ function rivFromOcr(it, lines) {
     const m = l.match(VAL);
     if (m && !/[a-z]{2}/i.test(m[1])) {
       if (firstStat < 0) firstStat = i;
-      const num = m[3].replace(',', '.').replace(/(\.\d)\d+$/, '$1'); // 1 décimale en jeu (« 130,50/0 » = 130,5 %)
       const sign = m[2].toLowerCase();
+      // 1 décimale en jeu (« 130,50/0 » = 130,5 %), 2 pour les multiplicateurs de faction (« x0,67 »)
+      const num = m[3].replace(',', '.').replace(/[x×]/.test(sign) ? /(\.\d\d)\d+$/ : /(\.\d)\d+$/, '$1');
       stats.push({ x: sign === 'x' || sign === '×', neg: /[\-−–]/.test(sign), v: num, label: l.slice(m[0].length).replace(/^\s*%/, '') });
     } else if (stats.length) {
       // Libellé seul (valeur sautée par l'OCR, ex. « Feu » derrière une icône) : nouvelle stat sans valeur si la
@@ -5211,9 +5264,10 @@ function rivFromOcr(it, lines) {
   }
   const base = ocrWords(it.f);
   const nw = name.split(/\s+/);
-  let k = 0;
-  while (k < nw.length - 1 && base.some((b) => lev1(b, ocrNorm(nw[k])))) k++;
-  const out = { n: (k ? nw.slice(k) : nw).join(' ').slice(0, 24), other: !!name && !k, st: [], miss: [], cost };
+  const isBase = (w) => base.some((b) => lev1(b, ocrNorm(w)));
+  let k = Math.max(0, nw.slice(0, -1).findIndex(isBase)); // signe parasite possible avant le nom de l'arme
+  while (k < nw.length - 1 && isBase(nw[k])) k++;
+  const out = { n: rivCleanName((k ? nw.slice(k) : nw).join(' ')).slice(0, 24), other: !!name && !k, st: [], miss: [], cost };
   // Séquence brute des lignes de stats (valeur et/ou libellé), pour recoller les variantes entre elles (rivMerge)
   out.seq = stats.slice(0, 4).map((x) => ({ ...x, s: x.label.trim() ? rivMatchStat(it, x.label) : null }));
   for (const x of stats.slice(0, 4)) {
@@ -5261,40 +5315,48 @@ function rivOcrFix(all, r) {
   });
   r.rank = rivGuessRank(r.st);
 }
+// Meilleure lecture d'une image de carte (null = aucune stat reconnue)
+async function rivReadCard(it, bmp) {
+  const [res, second] = await Promise.all([rivVariants(bmp).then((v) => rivOcr()(v)), rivSecondPass(bmp).catch(() => null)]);
+  if (res.error) throw new Error(res.error);
+  // Meilleure lecture parmi les variantes (le plus de stats reconnues et dans leur fourchette)
+  const all = [...(second ? [second] : []), ...(res.variants || []).map((ls) => ls.map((l) => l.t))]
+    .map((ls) => rivFromOcr(it, ls))
+    .sort((a, b) => b.score - a.score);
+  const r = all[0];
+  if (!r?.st.length) return null;
+  // Nom : le plus souvent lu parmi les variantes (une lettre mal lue dans l'une d'elles)
+  const cnt = {};
+  for (const x of all) if (x.n && x.st.length) cnt[x.n] = (cnt[x.n] || 0) + 1;
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  if (top && top[1] > (cnt[r.n] || 0)) r.n = top[0];
+  const mg = rivMerge(it, all); // une stat dont valeur et libellé ne sont lus que dans des variantes différentes
+  const mr = mg && rivGuessRank(mg);
+  if (mg && (mg.length > r.st.length || (mg.length === r.st.length && mr.n > r.rank.n))) {
+    r.st = mg;
+    r.rank = mr;
+    r.miss = [];
+  }
+  rivOcrFix(all, r);
+  return r;
+}
+// Écran entier : la carte seule si on la repère, sinon toute l'image par morceaux (plus lent, moins sûr)
+async function rivReadImage(it, bmp) {
+  const card = Math.max(bmp.width, bmp.height) > 1400 ? await rivFindCard(bmp) : null;
+  return (card && (await rivReadCard(it, card))) || rivReadCard(it, bmp);
+}
 async function rivReadCapture(blob) {
   const it = current();
   const msg = $('#bd-riv-ocr');
   if (!it || !msg || popCtx?.type !== 'riv') return;
   const id = popCtx.id;
   msg.className = 'muted small bd-riv-ocr';
-  msg.textContent = 'Lecture de la capture…';
+  msg.textContent = WF.ocrWeb && !WF.ocrWeb.ready ? 'Préparation de la lecture (la première fois seulement)…' : 'Lecture de la capture…';
   try {
-    const bmp = await createImageBitmap(blob);
-    const [res, second] = await Promise.all([
-      rivVariants(bmp).then((v) => window.wfLive.ocrRiven(v)),
-      rivSecondPass(bmp).catch(() => null),
-    ]);
+    const r = await rivReadImage(it, await createImageBitmap(blob));
     if (popCtx?.type !== 'riv' || popCtx.id !== id) return;
-    if (res.error) throw new Error(res.error);
-    // Meilleure lecture parmi les variantes (le plus de stats reconnues et dans leur fourchette)
-    const all = [...(second ? [second] : []), ...(res.variants || []).map((ls) => ls.map((l) => l.t))]
-      .map((ls) => rivFromOcr(it, ls))
-      .sort((a, b) => b.score - a.score);
-    const r = all[0];
-    if (!r?.st.length) throw new Error('Aucune stat reconnue : la capture doit montrer la carte Riven en entier, bien lisible.');
-    // Nom : le plus souvent lu parmi les variantes (une lettre mal lue dans l'une d'elles)
-    const cnt = {};
-    for (const x of all) if (x.n && x.st.length) cnt[x.n] = (cnt[x.n] || 0) + 1;
-    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
-    if (top && top[1] > (cnt[r.n] || 0)) r.n = top[0];
-    const mg = rivMerge(it, all); // une stat dont valeur et libellé ne sont lus que dans des variantes différentes
-    const mr = mg && rivGuessRank(mg);
-    if (mg && (mg.length > r.st.length || (mg.length === r.st.length && mr.n > r.rank.n))) {
-      r.st = mg;
-      r.rank = mr;
-      r.miss = [];
-    }
-    rivOcrFix(all, r);
+    if (!r)
+      throw new Error('Aucune stat reconnue : la capture doit montrer la carte Riven en entier, bien lisible, sans la souris dessus.');
     if (r.n) $('#bd-riv-n').value = r.n;
     const r0 = Number($('#bd-riv-r').value) || 0;
     if (r.rank.r >= 0) $('#bd-riv-r').value = r.rank.r;
@@ -5320,7 +5382,7 @@ async function rivReadCapture(blob) {
   }
 }
 document.addEventListener('paste', (e) => {
-  if (pop.hidden || popCtx?.type !== 'riv' || !window.wfLive?.ocrRiven) return;
+  if (pop.hidden || popCtx?.type !== 'riv' || !rivOcr()) return;
   const f = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith('image/'))?.getAsFile();
   if (!f) return;
   e.preventDefault();
@@ -5340,6 +5402,11 @@ pop.addEventListener('drop', (e) => {
   z.classList.remove('over');
   const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/'));
   if (f) rivReadCapture(f);
+});
+pop.addEventListener('change', (e) => {
+  if (!e.target.matches?.('[data-riv-file]') || !e.target.files[0]) return;
+  rivReadCapture(e.target.files[0]);
+  e.target.value = '';
 });
 
 // ===== src/configurateur/33-riven-fenetre.js =====
@@ -6341,6 +6408,7 @@ WF.builderRefresh = () => {
 };
 // Accès pour l'onglet Preset (presets.js)
 WF.builderApi = {
+  rivReadImage,
   zoomHtml,
   frameCls,
   compatLabel,

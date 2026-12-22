@@ -1117,6 +1117,7 @@ img.broken { visibility: hidden; }
 .bd-riv-paste { border: 1px dashed var(--gold-dim); border-radius: 7px; padding: 8px 10px; text-align: center; font-size: .85rem; cursor: default; }
 .bd-riv-paste strong { color: var(--gold); font-weight: 600; }
 .bd-riv-paste:focus, .bd-riv-paste.over { outline: none; border-color: var(--gold); background: rgba(212, 175, 55, .08); }
+.bd-riv-file { color: var(--gold); text-decoration: underline; cursor: pointer; margin-left: 4px; }
 .bd-riv-ocr { margin: 0; }
 .bd-riv-ocr:empty { display: none; }
 .bd-riv-ocr.ok { color: var(--ok); }
