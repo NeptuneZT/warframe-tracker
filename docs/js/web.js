@@ -286,4 +286,19 @@
   };
   sc.onerror = () => { txt.textContent = 'Le configurateur n\'a pas pu être chargé.'; };
   document.body.appendChild(sc);
+
+  // ---------- Compteur de visites (demande de l'utilisateur, 22/12/2026) ----------
+  // GoatCounter, sans cookie : https://neptunezt.goatcounter.com. Seulement sur la page GitHub (ni claude.ai, ni essais en local, ni tests Electron).
+  // Version figée avec son empreinte (goatcounter.com/help/countjs-versions) : un script modifié ne serait pas chargé. Bloqué ou en panne : sans effet.
+  // Ne plus compter ses propres visites : ouvrir une fois la page avec #toggle-goatcounter à la fin de l'adresse.
+  if (location.hostname === 'neptunezt.github.io' && !/Electron/.test(navigator.userAgent)) {
+    window.goatcounter = { path: location.pathname };   // sans les paramètres de l'adresse
+    const gc = document.createElement('script');
+    gc.async = true;
+    gc.crossOrigin = 'anonymous';
+    gc.integrity = 'sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ';
+    gc.dataset.goatcounter = 'https://neptunezt.goatcounter.com/count';
+    gc.src = 'https://gc.zgo.at/count.v5.js';
+    document.body.appendChild(gc);
+  }
 })();
