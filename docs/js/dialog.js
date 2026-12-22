@@ -6,7 +6,7 @@
 // Entrée = valider (Ctrl+Entrée dans la zone de texte), Échap ou clic hors de la boîte = annuler.
 (function () {
   window.WF = window.WF || {};
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   function open({ title, message, ok, cancel, danger, error, edit, hint }) {
     return new Promise((resolve) => {
@@ -30,18 +30,41 @@
         resolve(v);
       };
       const onKey = (e) => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); }
-        else if (e.key === 'Enter' && (!ta || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); close(true); }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          close(false);
+        } else if (e.key === 'Enter' && (!ta || e.ctrlKey)) {
+          e.preventDefault();
+          e.stopPropagation();
+          close(true);
+        }
       };
-      back.addEventListener('mousedown', (e) => { if (e.target === back) close(false); });
+      back.addEventListener('mousedown', (e) => {
+        if (e.target === back) close(false);
+      });
       back.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-dlg]'); if (!b) return;
+        const b = e.target.closest('[data-dlg]');
+        if (!b) return;
         if (b.dataset.dlg !== 'e') return close(b.dataset.dlg === '1');
-        const box = back.querySelector('.dlg'); box.classList.add('editing');
-        ta = document.createElement('textarea'); ta.className = 'dlg-ta'; ta.value = edit; ta.spellcheck = false;
-        const msg = box.querySelector('.dlg-msg'); msg.replaceWith(ta);
-        if (hint) { const p = document.createElement('p'); p.className = 'dlg-hint'; p.textContent = hint; ta.after(p); }
-        b.remove(); ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0;
+        const box = back.querySelector('.dlg');
+        box.classList.add('editing');
+        ta = document.createElement('textarea');
+        ta.className = 'dlg-ta';
+        ta.value = edit;
+        ta.spellcheck = false;
+        const msg = box.querySelector('.dlg-msg');
+        msg.replaceWith(ta);
+        if (hint) {
+          const p = document.createElement('p');
+          p.className = 'dlg-hint';
+          p.textContent = hint;
+          ta.after(p);
+        }
+        b.remove();
+        ta.focus();
+        ta.setSelectionRange(0, 0);
+        ta.scrollTop = 0;
       });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(back);
@@ -50,8 +73,10 @@
   }
 
   WF.dialog = {
-    confirm: (message, o = {}) => open({ message, title: o.title, ok: o.ok || 'Confirmer', cancel: o.cancel || 'Annuler', danger: o.danger }),
-    edit: (message, o = {}) => open({ message, title: o.title, ok: o.ok || 'Valider', cancel: o.cancel || 'Annuler', edit: String(o.text ?? ''), hint: o.hint }),
+    confirm: (message, o = {}) =>
+      open({ message, title: o.title, ok: o.ok || 'Confirmer', cancel: o.cancel || 'Annuler', danger: o.danger }),
+    edit: (message, o = {}) =>
+      open({ message, title: o.title, ok: o.ok || 'Valider', cancel: o.cancel || 'Annuler', edit: String(o.text ?? ''), hint: o.hint }),
     alert: (message, o = {}) => open({ message, title: o.title, ok: o.ok || 'OK', error: o.error }).then(() => {}),
   };
 })();

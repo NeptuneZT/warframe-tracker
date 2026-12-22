@@ -11,8 +11,10 @@
 
   function place(el) {
     const r = el.getBoundingClientRect();
-    const w = tip.offsetWidth, h = tip.offsetHeight;
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = tip.offsetWidth,
+      h = tip.offsetHeight;
+    const vw = window.innerWidth,
+      vh = window.innerHeight;
     // Sous l'élément si la place le permet, sinon au-dessus ; jamais hors de la fenêtre
     let top = r.bottom + 10;
     if (top + h > vh - 8) top = Math.max(8, r.top - h - 10);
@@ -27,7 +29,8 @@
     const text = el.dataset.tip;
     if (!html && !text) return;
     tip.classList.toggle('rich', !!html);
-    if (html) tip.innerHTML = html; else tip.textContent = text;
+    if (html) tip.innerHTML = html;
+    else tip.textContent = text;
     tip.hidden = false;
     place(el);
   }
@@ -50,7 +53,9 @@
       if (t) el.dataset.tip = t;
     }
     owner = el;
-    timer = setTimeout(() => { if (owner === el && el.isConnected) show(el); }, 180);
+    timer = setTimeout(() => {
+      if (owner === el && el.isConnected) show(el);
+    }, 180);
   });
   document.addEventListener('mouseout', (e) => {
     if (owner && !owner.contains(e.relatedTarget)) hide();

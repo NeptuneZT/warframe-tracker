@@ -1,3 +1,5 @@
+/* Fichier généré par tools/assembler.js : ne pas modifier ici, le contenu vient de src/style/. */
+/* ===== src/style/01-commun.css ===== */
 :root {
   --bg: #0d0f14;
   --bg2: #151922;
@@ -185,6 +187,7 @@ input[type=checkbox].check:checked::after { content: "✓"; color: #0d0f14; font
 .md-detail .task-title { font-size: 1.15rem; }
 .md-detail .task.done { opacity: 1; }
 
+/* ===== src/style/02-reputation.css ===== */
 /* Réputation */
 .rep-card { margin-bottom: 16px; }
 .rep-table td { vertical-align: middle; }
@@ -252,6 +255,7 @@ select.rep-input {
 #rep-dialog .rep-standing input { width: 140px; }
 .ok { color: var(--ok); }
 
+/* ===== src/style/03-compte.css ===== */
 /* Account */
 .account-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
@@ -342,6 +346,7 @@ dialog h3 { grid-column: span 2; }
 footer { text-align: center; padding: 16px; border-top: 1px solid var(--line); }
 .empty { color: var(--muted); font-style: italic; }
 
+/* ===== src/style/04-session.css ===== */
 /* Live */
 .live-chip { display: flex; align-items: center; gap: 8px; font-size: .85rem; padding: 6px 12px; border-radius: 20px; border: 1px solid var(--line); align-self: center; }
 .live-chip[hidden] { display: none; }
@@ -375,6 +380,7 @@ footer { text-align: center; padding: 16px; border-top: 1px solid var(--line); }
 .tag.sp { border-color: #7a3b3b; color: #e08b8b; }
 .tag.bounty { border-color: #7a6431; color: #e0c27a; }
 
+/* ===== src/style/05-configurateur.css ===== */
 /* ---------- Configurateur ---------- */
 main:has(#tab-builds.active), main:has(#tab-presets.active) { max-width: none; padding: 12px 16px 16px; }
 /* Lien Warframe ↔ arme exaltée, sous le nom */
@@ -461,22 +467,28 @@ img.broken { visibility: hidden; }
 .forma .forma-in { fill: var(--card); }
 .bd-forma strong { font-size: 1.1rem; }
 /* 4 builds par équipement : clic = changer, clic sur le build actif = renommer */
-.bd-builds { display: flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; }
-/* Ajouter (vert) / supprimer (rouge) un build : teintes sourdes du thème, plus vives au survol */
-.bd-bslot.bd-badd, .bd-bslot.bd-bdel { display: grid; place-items: center; width: 34px; }
-.bd-badd svg, .bd-bdel svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.bd-builds { display: flex; flex-direction: column; gap: 5px; margin-left: 6px; min-width: 0; }
+.bd-btabs { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Actions sur le build affiché : symbole + mot, sans cadre */
+.bd-bacts { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-left: -7px; }
+.bd-act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 7px; border: 0; border-radius: 6px; background: none;
+  color: var(--muted); font: inherit; font-size: .8rem; white-space: nowrap; cursor: pointer; transition: color .15s, background .15s; }
+.bd-act svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bd-act:hover { color: var(--text); background: var(--bg2); }
+.bd-act-auto, .bd-act-auto:hover { color: var(--gold); }
+.bd-act-del:hover, .bd-act-reset:hover { color: #f5b9b1; background: #532a29; }
+.bd-act.done, .bd-act.done:hover { color: #a6ebc5; }
+/* Ajouter un build (vert) : teinte sourde du thème, plus vives au survol */
+.bd-bslot.bd-badd { display: grid; place-items: center; width: 34px; }
+.bd-badd svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .bd-bslot.bd-badd { background: #1f4a35; border-color: #35795a; color: #a6ebc5; }
 .bd-bslot.bd-badd:hover { background: #2a6548; border-color: var(--ok); color: #fff; }
-.bd-bslot.bd-bdel { background: #532a29; border-color: #8a4540; color: #f5b9b1; }
-.bd-bslot.bd-bdel:hover { background: #713633; border-color: #e0705f; color: #fff; }
 .bd-bslot { min-width: 38px; max-width: 130px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px;
   background: var(--bg2); color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bd-bslot:hover { border-color: var(--gold-dim); color: var(--text, #ddd); }
 .bd-bslot.filled { color: var(--text, #ddd); }
 .bd-bslot.active { border-color: var(--gold); color: var(--gold); background: rgba(212, 175, 55, .08); }
-.bd-bslot.bd-bshare { border-color: var(--gold-dim); color: var(--gold); }
-.bd-bslot.bd-bshare.done { border-color: var(--ok); color: #a6ebc5; }
 .bd-code { display: flex; gap: 6px; align-items: center; margin: 0 2px 0 auto; }
 .bd-code .rep-input { width: 230px; height: 34px; }
 .bd-code .bd-bslot { min-width: 74px; }
@@ -524,6 +536,9 @@ img.broken { visibility: hidden; }
 .bd-special { display: grid; grid-template-columns: repeat(2, var(--cw)); gap: 12px; }
 /* Warframe : pouvoirs dans la 1re colonne, Aura et Exilus à côté (alignés sur la grille des mods) */
 .bd-special.with-ab { grid-template-columns: repeat(4, var(--cw)); }
+/* Archwing : pas d'emplacement spécial, pouvoirs centrés au-dessus des mods */
+.bd-special.only-ab { grid-template-columns: 1fr; }
+.bd-special.only-ab .bd-abil { height: auto; padding: 6px 30px; }
 .bd-abil {
   --ai: clamp(30px, calc(var(--cw, 200px) * .17), 64px);
   height: calc(var(--cw, 200px) / 2.15); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -543,6 +558,7 @@ img.broken { visibility: hidden; }
   background: #0d0f14; border: 1px solid var(--gold-dim); color: var(--gold); font-size: .68rem; font-weight: 700; line-height: 16px; text-align: center;
 }
 
+/* ===== src/style/06-bulles-et-pouvoirs.css ===== */
 /* Bulles d'information (js/tooltip.js) */
 .tip {
   position: fixed; z-index: 10000; max-width: 380px; padding: 10px 14px; border-radius: 12px; pointer-events: none;
@@ -644,6 +660,7 @@ img.broken { visibility: hidden; }
 .tip em.down { color: var(--danger); }
 .bd-grid { display: grid; grid-template-columns: repeat(4, var(--cw)); gap: 12px; }
 
+/* ===== src/style/07-cartes-de-mod.css ===== */
 /* Cartes de mod (liste et emplacements) */
 .bd-slot, .bd-mod {
   position: relative; border-radius: 8px; aspect-ratio: 2.15 / 1; overflow: hidden; display: flex; flex-direction: column;
@@ -676,20 +693,28 @@ img.broken { visibility: hidden; }
 /* Marqueur en haut de la carte : mod Exilus ou Aura (comme en jeu) */
 .bd-mod-mark { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); z-index: 2; color: #f1dfae; filter: drop-shadow(0 1px 2px #000); }
 .bd-mod-mark .pol { width: clamp(16px, calc(var(--cw, 200px) * .09), 26px); height: clamp(16px, calc(var(--cw, 200px) * .09), 26px); }
-.bd-slot.full .bd-mod-mark { top: auto; bottom: 14px; }
+.bd-slot.full .bd-mod-mark { top: auto; bottom: calc(var(--cw, 200px) * .08); }
 .bd-zoom .bd-mod-mark { top: 8px; }
 .bd-zoom .bd-mod-mark .pol { width: 28px; height: 28px; }
 /* Rareté : couleur du cadre (bronze, argent, or, platine) */
 .rar-C { --rc: #b08455; } .rar-U { --rc: #c3cad6; } .rar-R { --rc: #e2c27a; } .rar-L { --rc: #efeaff; }
-.bd-slot.full, .bd-mod {
-  border: 2px solid color-mix(in srgb, var(--rc) 70%, #000); box-shadow: inset 0 0 0 1px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
-  background: #0b0d12;
-}
+.bd-slot.full, .bd-mod { border: 0; background: none; overflow: visible; }
+/* Cadres du jeu : pièce du haut et pièce du bas accrochées à leur bord, donc valables à toute hauteur. --cx = largeur de la carte */
+.fr-c { --ft: url(../img/frames/c-t.webp); --fb: url(../img/frames/c-b.webp); }
+.fr-u { --ft: url(../img/frames/u-t.webp); --fb: url(../img/frames/u-b.webp); }
+.fr-r { --ft: url(../img/frames/r-t.webp); --fb: url(../img/frames/r-b.webp); }
+.fr-l { --ft: url(../img/frames/l-t.webp); --fb: url(../img/frames/l-b.webp); }
+.fr-riv { --ft: url(../img/frames/riv-t.webp); --fb: url(../img/frames/riv-b.webp); }
+.fr-amalgam { --ft: url(../img/frames/amalgam-t.webp); --fb: url(../img/frames/amalgam-b.webp); }
+.fr-galva { --ft: url(../img/frames/galva-t.webp); --fb: url(../img/frames/galva-b.webp); }
+.fr-archon { --ft: url(../img/frames/archon-t.webp); --fb: url(../img/frames/archon-b.webp); }
+.bd-fr { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: var(--ft) top / 100% auto no-repeat, var(--fb) bottom / 100% auto no-repeat; transition: filter .15s; }
+.bd-mod:hover > .bd-fr, .bd-slot.full:hover > .bd-fr { filter: brightness(1.35); }
+.bd-face { position: absolute; inset: 0; margin: 2.5% 3% 9%; overflow: hidden; background: #0b0d12; }
 .bd-mod { cursor: grab; aspect-ratio: auto; height: 96px; }
-.bd-mod:hover, .bd-slot.full:hover { border-color: var(--rc); }
 .bd-mod.used { opacity: .35; cursor: default; }
 /* Incompatible avec un mod installé : grisé, liseré rouge */
-.bd-mod.conflict { opacity: .45; border-color: #8a3a32; }
+.bd-mod.conflict { opacity: .45; }
 .bd-mod.conflict::before {
   content: 'Incompatible'; position: absolute; top: 6px; left: 6px; z-index: 2; font-size: .6rem; text-transform: uppercase;
   letter-spacing: .06em; color: #fff; background: #8a3a32; border-radius: 4px; padding: 1px 5px;
@@ -702,17 +727,17 @@ img.broken { visibility: hidden; }
 }
 .bd-slot.full { cursor: grab; }
 /* Illustration en fond, assombrie pour lire le nom */
-.bd-mod-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
-.bd-slot.full::after, .bd-mod::after {
+.bd-mod-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .6; }
+.bd-face::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(0,0,0,.15), rgba(0,0,0,.55) 70%, rgba(0,0,0,.75));
 }
 .bd-mod-name {
   position: relative; z-index: 1; font-weight: 600; font-size: clamp(.8rem, calc(var(--cw, 200px) * .068), 1.45rem);
-  text-align: center; padding: 0 10px; line-height: 1.15;
+  text-align: center; padding: 0 calc(var(--cw, 200px) * .065); line-height: 1.15;
   color: color-mix(in srgb, var(--rc) 55%, #fff); text-shadow: 0 1px 3px #000, 0 0 8px #000;
 }
-.bd-pips { position: absolute; bottom: 7px; left: 0; right: 0; z-index: 1; display: flex; justify-content: center; gap: 3px; }
+.bd-pips { position: absolute; bottom: calc(var(--cw, 200px) * .018); left: 0; right: 0; z-index: 1; display: flex; justify-content: center; gap: 3px; }
 .bd-pips i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,.18); }
 .bd-pips i.on { background: #5fb8ff; box-shadow: 0 0 4px #5fb8ff; }
 .bd-drain {
@@ -736,7 +761,7 @@ img.broken { visibility: hidden; }
 .bd-stat.bd-stat-aim { padding-top: 0; margin-top: -2px; }
 .bd-stat.bd-stat-aim > span:first-child { padding-left: 14px; font-size: .85em; color: var(--muted); font-style: italic; }
 .bd-stat.bd-stat-aim strong { color: #8fc7ff; }
-.bd-slot.full.trig { box-shadow: inset 0 0 0 1px rgba(0,0,0,.6), 0 0 12px rgba(212, 178, 106, .45); }
+.bd-slot.full.trig > .bd-fr { filter: drop-shadow(0 0 5px rgba(212, 178, 106, .55)); }
 .bd-drain.match { color: var(--ok); }
 .bd-drain.miss { color: #e0705f; }
 .bd-polbtn {
@@ -758,13 +783,13 @@ img.broken { visibility: hidden; }
   font-size: .72rem; color: var(--text); opacity: 0; transition: opacity .12s;
 }
 .bd-slot.full:hover .bd-rankctl { opacity: 1; }
-.bd-slot.full:hover .bd-pips { opacity: 0; }
 .bd-rankctl button {
   width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; padding: 0; line-height: 1;
 }
 .bd-rankctl button:hover { border-color: var(--gold-dim); }
 .bd-rankctl [data-remove] { margin-left: auto; color: #e0705f; }
 
+/* ===== src/style/08-fragments.css ===== */
 /* Fragments d'Archonte */
 /* Fragments : hexagones deux fois plus grands, réduits si la fenêtre est basse */
 .bd-shards {
@@ -816,27 +841,28 @@ img.broken { visibility: hidden; }
 .bd-pop-bonus button b { color: var(--sc); font-variant-numeric: tabular-nums; }
 .bd-pop-bonus button:hover, .bd-pop-bonus button.active { border-color: var(--gold-dim); border-left-color: var(--sc); }
 
-/* Filtres */
-.bd-filters { padding: 10px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.bd-f-title { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--gold); font-weight: 700; }
+/* ===== src/style/09-liste-des-mods.css ===== */
+/* Filtres : polarités au centre de la barre de la liste */
+.bd-filters { display: flex; align-items: center; gap: 8px; margin: 0 auto; }
+.bd-inf { width: 20px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .bd-polf { display: flex; flex-wrap: wrap; gap: 4px; }
 .bd-polf button {
   height: 28px; min-width: 28px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg2); color: var(--gold);
   cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: .72rem; padding: 0 6px;
 }
 .bd-polf button.active { border-color: var(--gold); background: rgba(212,178,106,.15); }
-.bd-f-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--muted); }
-.bd-f-row[hidden] { display: none; }
-.bd-f-row select { min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
-.bd-goal-note { margin: -4px 0 0; padding-left: 8px; border-left: 2px solid var(--gold); font-size: .72rem; line-height: 1.4; color: var(--muted); }
-.bd-goal-note[hidden] { display: none; }
-.bd-reset { font-size: .8rem; padding: 6px 10px; }
-.bd-help { margin: 0; line-height: 1.45; }
+.bd-info { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1px solid var(--line); border-radius: 50%;
+  color: var(--muted); font-size: .65rem; font-weight: 700; line-height: 1; text-transform: none; letter-spacing: 0; cursor: help; }
+.bd-info:hover, span:hover > .bd-info { color: var(--gold); border-color: var(--gold-dim); }
 
 /* Liste des mods */
-.bd-mods { display: flex; flex-direction: column; padding: 8px; gap: 8px; }
-.bd-mods-head { display: flex; align-items: center; gap: 12px; }
-.bd-mods-head .bd-search { max-width: 520px; }
+.bd-mods { grid-column: 1 / -1; display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+.bd-mods-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.bd-mods-head .bd-search { max-width: 420px; flex: 1 1 160px; min-width: 0; }
+.bd-mod-tools { display: flex; align-items: center; gap: 12px; white-space: nowrap; font-size: .82rem; color: var(--muted); }
+.bd-mod-tools label { display: flex; align-items: center; gap: 6px; }
+.bd-mod-tools select { max-width: 130px; text-overflow: ellipsis; }
+#bd-mod-count { white-space: nowrap; }
 /* Liste : cartes aux mêmes proportions, taille suivant la largeur de la fenêtre */
 .bd-mod-list {
   --cw: clamp(190px, 11.5vw, 300px);
@@ -850,7 +876,7 @@ img.broken { visibility: hidden; }
 .bd-grip::before { content: ''; width: 90px; height: 5px; border-radius: 3px; background: var(--gold-dim); transition: background .15s, width .15s; }
 .bd-grip:hover::before, .bd-grip.on::before { background: var(--gold); width: 140px; }
 /* Bouton miniatures / cartes entières, à droite de la recherche */
-.bd-view { margin-left: auto; flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 7px; cursor: pointer;
+.bd-view { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 7px; cursor: pointer;
   background: var(--bg2); border: 1px solid var(--line); color: var(--gold); font: inherit; font-size: .82rem; white-space: nowrap; }
 .bd-view:hover { border-color: var(--gold-dim); }
 .bd-view svg { width: 14px; height: 14px; fill: currentColor; }
@@ -878,7 +904,7 @@ img.broken { visibility: hidden; }
 /* Formatage automatique, à côté de la capacité */
 .bd-cap-col { display: grid; grid-template-columns: auto auto; }
 .bd-cap-col .bd-switch { grid-column: 1 / -1; }
-.bd-auto { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px;
+.bd-auto { white-space: nowrap; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--bg2); color: var(--gold); font: inherit; font-size: .68rem; cursor: pointer; }
 .bd-auto:hover { border-color: var(--gold-dim); }
 .bd-auto .forma { width: 20px; height: 20px; }
@@ -893,42 +919,42 @@ img.broken { visibility: hidden; }
 .bd-mod-list.full { --cw: clamp(260px, 15vw, 380px); grid-auto-rows: calc(var(--cw) / .82); font-size: clamp(14px, .85vw, 19px); }
 .bd-mod-list.full .bd-mod { justify-content: flex-start; align-items: stretch; }
 .bd-mod-list.full .bd-mod.new { justify-content: center; align-items: center; }
-.bd-mod-list.full .bd-mod::after { display: none; }
 .bd-mod-list.full .bd-mod-mark { top: 8px; }
 .bd-mod-list.full .bd-mod-mark .pol { width: 28px; height: 28px; }
-.bd-mod-list.full .bd-pips { position: static; }
 .bd-mod-list.full .bd-drain { font-size: .95rem; }
 .bd-mod-list.full .bd-zoom-body { min-height: 0; }
-.bd-mod-list.full .bd-zoom-img { height: 38%; }   /* un peu moins que le zoom : les textes longs tiennent en entier */
-.bd-mod-list.full .tight .bd-zoom-img { height: 24%; }
-.bd-mod-list.full .tighter .bd-zoom-body { gap: 3px; }
-.bd-mod-list.full .tighter .bd-zoom-img { height: 16%; }
-.bd-mod-list.full .tighter .bd-zoom-txt, .bd-mod-list.full .tighter .bd-zoom-settxt { font-size: .74rem; line-height: 1.2; }
+.bd-mod-list.full .tight .bd-zoom-img, .bd-zoom.tight .bd-zoom-img { min-height: 18%; }
+.bd-mod-list.full .tighter .bd-zoom-body, .bd-zoom.tighter .bd-zoom-body { gap: 3px; }
+.bd-mod-list.full .tighter .bd-zoom-img, .bd-zoom.tighter .bd-zoom-img { min-height: 12%; }
+.bd-mod-list.full .tighter .bd-zoom-txt, .bd-mod-list.full .tighter .bd-zoom-settxt, .bd-zoom.tighter .bd-zoom-txt, .bd-zoom.tighter .bd-zoom-settxt { font-size: .74rem; line-height: 1.2; }
 
 /* Carte agrandie au survol (proportions d'un mod en jeu) */
 .bd-zoom {
-  position: fixed; z-index: 1100; width: clamp(260px, 15vw, 380px); aspect-ratio: 0.82; font-size: clamp(14px, .85vw, 19px); pointer-events: none; border-radius: 10px; overflow: hidden;
-  display: flex; flex-direction: column; background: #0b0d12; border: 2px solid var(--rc);
-  box-shadow: 0 0 0 1px #000, 0 12px 36px rgba(0,0,0,.7), 0 0 22px color-mix(in srgb, var(--rc) 30%, transparent);
+  position: fixed; z-index: 1100; width: clamp(260px, 15vw, 380px); aspect-ratio: 0.82; font-size: clamp(14px, .85vw, 19px); pointer-events: none;
+  --cw: clamp(260px, 15vw, 380px); display: flex; flex-direction: column; filter: drop-shadow(0 0 3px #000) drop-shadow(0 10px 18px rgba(0,0,0,.75));
 }
+/* Carte entière (zoom, liste étirée) : contenu à l'intérieur du cadre, filets sur les côtés entre les deux pièces */
+.bd-zoom, .bd-mod-list.full .bd-mod:not(.new) { padding: calc(var(--cw) * .025) calc(var(--cw) * .03) calc(var(--cw) * .09); }
+.bd-zoom .bd-fr, .bd-mod-list.full .bd-mod:not(.new) .bd-fr { background: var(--ft) top / 100% auto no-repeat, var(--fb) bottom / 100% auto no-repeat,
+  linear-gradient(90deg, transparent 2.6%, color-mix(in srgb, var(--sl, var(--rc)) 75%, transparent) 2.6% 3.2%, transparent 3.2% 96.8%, color-mix(in srgb, var(--sl, var(--rc)) 75%, transparent) 96.8% 97.4%, transparent 97.4%) center / 100% 72% no-repeat; }
 .bd-zoom[hidden] { display: none; }
-.bd-zoom-img { width: 100%; height: 48%; object-fit: cover; flex: none; }
+/* Comme en jeu : le texte prend sa hauteur, l'image tout le reste (au moins 26 %, moins si le texte est très long) */
+.bd-zoom-img { width: 100%; flex: 1 1 0; min-height: 26%; object-fit: cover; }
 .bd-zoom-body {
-  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 12px 10px; text-align: center;
+  flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 12px calc(var(--cw) * .06); text-align: center; min-height: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 22%, #15120c), #0d0b08);
 }
 .bd-zoom-name { font-size: 1.15rem; font-weight: 600; color: color-mix(in srgb, var(--rc) 60%, #fff); line-height: 1.1; }
-.bd-zoom-txt { font-size: .82rem; line-height: 1.3; white-space: pre-line; color: #f1ead8; flex: 1; overflow: hidden; }
+.bd-zoom-txt { font-size: .82rem; line-height: 1.3; white-space: pre-line; color: #f1ead8; flex: 0 1 auto; margin-bottom: 4px; overflow: hidden; }
 .bd-zoom-type {
   font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #f1ead8;
   border: 1px solid color-mix(in srgb, var(--rc) 60%, #000); border-radius: 12px; padding: 2px 18px; background: rgba(0,0,0,.35);
 }
-.bd-zoom .bd-pips { position: static; }
 /* Ensembles de mods : barre à segments qui se remplit selon le nombre de mods de l'ensemble équipés */
 .bd-setbar { display: flex; gap: 4px; justify-content: center; }
 .bd-setbar i { flex: 0 0 34px; height: 7px; border-radius: 2px; background: rgba(255,255,255,.12); box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
 .bd-setbar i.on { background: #e9e4d6; box-shadow: 0 0 6px rgba(233,228,214,.55); }
-.bd-setbar.mini { position: absolute; left: 0; right: 0; bottom: 17px; z-index: 1; gap: 3px; }
+.bd-setbar.mini { position: absolute; left: 0; right: 0; bottom: calc(var(--cw, 200px) * .105); z-index: 1; gap: 3px; }
 .bd-setbar.mini i { flex-basis: 14%; height: 4px; }
 .bd-slot.full:hover .bd-setbar.mini { opacity: 0; }
 .bd-zoom-set { display: flex; flex-direction: column; gap: 5px; width: 100%; }
@@ -953,6 +979,7 @@ img.broken { visibility: hidden; }
 .bd-mate-txt { color: #c9cede; font-size: .82rem; margin-top: 2px; }
 .bd-mate-miss { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; }
 
+/* ===== src/style/10-statistiques.css ===== */
 /* Statistiques calculées */
 /* Colonne verticale, lecture comme dans l'arsenal du jeu */
 .bd-stats-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--gold); font-weight: 700; margin-bottom: 8px; }
@@ -983,6 +1010,11 @@ img.broken { visibility: hidden; }
 .el-electricity, .el-corrosive { border-color: #8f7fd0; }
 .el-toxin { border-color: #4e9a52; }
 .bd-stat-note { margin: 6px 0 0; }
+/* Arch-gun : stats dans l'espace ou au sol */
+.bd-sol { display: flex; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.bd-sol button { flex: 1; padding: 6px 8px; border: 0; background: var(--bg2); color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; }
+.bd-sol button:hover { color: var(--text); }
+.bd-sol button.on { background: rgba(212, 175, 85, .16); color: var(--gold); font-weight: 600; }
 .bd-co-step { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
 .bd-co-step .task-btn { min-width: 28px; padding: 2px 8px; }
 .bd-co-step .task-btn:disabled { opacity: .4; cursor: default; }
@@ -992,6 +1024,7 @@ img.broken { visibility: hidden; }
 .bd-pg-v { width: 60px; }
 .bd-pg-v:disabled { opacity: .4; }
 
+/* ===== src/style/11-menus-incarnon-riven.css ===== */
 /* Menus contextuels */
 .bd-pop {
   position: fixed; z-index: 1000; background: var(--card); border: 1px solid var(--gold-dim); border-radius: 10px; padding: 10px;
@@ -1059,11 +1092,11 @@ img.broken { visibility: hidden; }
 
 /* Mods Riven : cadre violet, illustration remplacée par un dégradé */
 .rar-riv { --rc: #b48cf0; }
-.bd-slot.full.rar-riv, .bd-mod.rar-riv, .bd-riv-art {
+.rar-riv > .bd-face, .bd-riv-art {
   background: radial-gradient(ellipse at 50% 30%, rgba(180,140,240,.35), transparent 65%), linear-gradient(160deg, #1d1530, #0b0a14 70%);
 }
 .bd-riv-art { display: block; }
-.bd-mod.riv.new { cursor: pointer; border-style: dashed; gap: 4px; }
+.bd-mod.riv.new { cursor: pointer; gap: 4px; }
 .bd-mod.riv.new .bd-mod-name { color: #d7c3ff; }
 .bd-riv-sub { position: relative; z-index: 1; color: var(--muted); font-size: .72rem; }
 .bd-riv-edit, .bd-riv-del {
@@ -1127,6 +1160,7 @@ img.broken { visibility: hidden; }
   .form .full, dialog h3 { grid-column: auto; }
 }
 
+/* ===== src/style/12-presets.css ===== */
 /* ---------- Onglet Preset ---------- */
 .pr { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 10px; height: calc(100vh - 152px); min-height: 560px; }
 .pr-side, .pr-main { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-height: 0; overflow-y: auto; }
@@ -1192,6 +1226,8 @@ img.broken { visibility: hidden; }
 .pr-dlg { width: min(620px, calc(100vw - 40px)); }
 .pr-code { width: 100%; height: 150px; margin-bottom: 14px; padding: 8px; resize: vertical; border-radius: 6px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: .78rem/1.4 Consolas, monospace; word-break: break-all; }
 @media (max-width: 900px) { .pr { grid-template-columns: 1fr; height: auto; } .pr-body { grid-template-columns: 1fr; } }
+
+/* ===== src/style/13-historique-et-glossaire.css ===== */
 /* ---------- Historique des versions (clic sur le numéro de version) ---------- */
 .app-ver[role="button"] { cursor: pointer; padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; -webkit-app-region: no-drag; transition: color .15s, border-color .15s; }
 .app-ver[role="button"]:hover, .app-ver[role="button"]:focus-visible { color: var(--gold); border-color: var(--gold-dim); outline: none; }
@@ -1257,6 +1293,7 @@ a.task-btn { text-decoration: none; }
 .rs-sum { margin-left: auto; font-size: .9rem; font-weight: 400; color: var(--text); }
 .rs-sum b { color: var(--gold); font-variant-numeric: tabular-nums; }
 
+/* ===== src/style/14-comparaison.css ===== */
 /* Comparaison de deux builds (fenêtre par-dessus l'appli) */
 .bd-cmp-back { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; background: rgba(5, 7, 12, .6); }
 .bd-cmp { width: min(860px, calc(100vw - 40px)); max-height: calc(100vh - 60px); display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
@@ -1277,6 +1314,7 @@ a.task-btn { text-decoration: none; }
 .bd-cmp-note { margin: 0; }
 .rs-group .task-btn { margin-left: 8px; font-size: .72rem; padding: 2px 8px; text-transform: none; letter-spacing: 0; }
 
+/* ===== src/style/15-todo.css ===== */
 /* ToDo : replier / déplier un objectif ou un sous-titre */
 .goal-fold { flex: none; width: 20px; height: 20px; padding: 0; border: 0; background: none; color: var(--gold); opacity: .7; cursor: pointer;
   font-size: 1rem; line-height: 20px; text-align: center; border-radius: 4px; transition: transform .12s; }
@@ -1294,6 +1332,7 @@ a.task-btn { text-decoration: none; }
 .dlg-ta:focus { outline: none; border-color: var(--gold); }
 .dlg-hint { margin: 0 0 14px; font-size: .8rem; color: var(--muted); }
 
+/* ===== src/style/16-build-auto.css ===== */
 /* Proposer un build (✦) */
 .bd-prop { width: min(720px, calc(100vw - 40px)); }
 .bd-prop-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: .85rem; color: var(--muted); }
@@ -1316,3 +1355,61 @@ a.task-btn { text-decoration: none; }
 .bd-slot-bad { position: absolute; left: 6px; right: 6px; bottom: 30px; z-index: 3; padding: 2px 6px; border-radius: 6px; background: rgba(60, 12, 12, .92);
   color: #ffb4b4; font-size: .68rem; font-weight: 600; line-height: 1.25; text-align: center; pointer-events: auto; }
 .bd-polbtn.bad { box-shadow: 0 0 0 2px var(--danger, #e07070); border-radius: 50%; }
+
+/* ===== src/style/17-cadres-du-jeu.css ===== */
+/* Cartes avec cadre : pastilles à l'intérieur du cadre, trait bleu au rang maximum, rangs orange des Archontes */
+/* Coût : étiquette en pointe vers la gauche, collée au bord droit du cadre (--dh = hauteur, qui grandit moins vite que la carte ; --pt = longueur de la pointe) */
+.bd-mod .bd-drain, .bd-slot.full .bd-drain, .bd-zoom .bd-drain { --dh: calc(14px + var(--cw, 200px) * .036); --pt: calc(var(--dh) * .38); top: calc(var(--cw, 200px) * .035); right: calc(var(--cw, 200px) * .02);
+  height: var(--dh); min-height: 0; gap: calc(var(--dh) * .1); padding: 0 calc(var(--dh) * .22) 0 calc(var(--pt) + var(--dh) * .1);
+  font-size: max(12px, calc(var(--dh) * .62)); font-weight: 600; line-height: 1; border: 0; border-radius: 0; color: color-mix(in srgb, var(--rc) 45%, #fff);
+  background: color-mix(in srgb, var(--rc) 85%, #000); clip-path: polygon(0 50%, var(--pt) 0, 100% 0, 100% 100%, var(--pt) 100%); }
+.bd-drain::before { content: ''; position: absolute; inset: 1.5px 1.5px 1.5px 2.5px; z-index: -1; background: #0b0d11; clip-path: polygon(0 50%, calc(var(--pt) - .5px) 0, 100% 0, 100% 100%, calc(var(--pt) - .5px) 100%); }
+.bd-mod .bd-drain .pol, .bd-slot.full .bd-drain .pol, .bd-zoom .bd-drain .pol { width: max(11px, calc(var(--dh) * .6)); height: max(11px, calc(var(--dh) * .6)); }
+.bd-slot.full .bd-drain.match, .bd-zoom .bd-drain.match { color: #8fe03a; }
+.bd-slot.full .bd-drain.miss, .bd-zoom .bd-drain.miss { color: #ef4a3c; }
+.bd-slot.full .bd-mod-trig { top: calc(18px + var(--cw, 200px) * .071); }
+.bd-mod .bd-dps, .bd-mod-list:not(.full) .bd-mod .bd-dps { top: calc(var(--cw, 200px) * .03); left: calc(var(--cw, 200px) * .038); }
+.bd-mod-list .bd-mod.riv .bd-dps, .bd-mod-list:not(.full) .bd-mod.riv .bd-dps { left: calc(var(--cw, 200px) * .038 + 30px); }
+.bd-riv-edit { top: calc(var(--cw, 200px) * .03); left: calc(var(--cw, 200px) * .038); }
+.bd-riv-del { bottom: calc(var(--cw, 200px) * .1); right: calc(var(--cw, 200px) * .038); }
+.bd-slot.full .bd-polbtn { top: calc(var(--cw, 200px) * .026); left: calc(var(--cw, 200px) * .034); }
+.bd-slot.full .bd-mod-trig { right: calc(var(--cw, 200px) * .045); }
+.bd-pips.max::before { content: ''; position: absolute; left: 24%; right: 24%; top: 50%; height: 1px; background: linear-gradient(90deg, transparent, #5fb8ff 25% 75%, transparent); opacity: .7; }
+.fr-archon { --rc: #dfb45c; }
+.fr-archon .bd-pips i.on { background: #ffb347; box-shadow: 0 0 4px #ff8a2a; }
+.fr-archon .bd-pips.max::before { background: linear-gradient(90deg, transparent, #ffb347 25% 75%, transparent); }
+/* Survol : − et + de part et d'autre des points de rang (largeur --pw), qui restent visibles ; rang en chiffres à gauche, retirer à droite */
+.bd-slot.full .bd-rankctl { left: calc(var(--cw, 200px) * .05); right: calc(var(--cw, 200px) * .05); bottom: calc(var(--cw, 200px) * .018 - 8px); height: 20px; justify-content: space-between; }
+.bd-rankctl [data-rank] { position: absolute; top: 0; }
+.bd-rankctl [data-rank="-1"] { right: calc(50% + var(--pw) / 2 + 6px); }
+.bd-rankctl [data-rank="1"] { left: calc(50% + var(--pw) / 2 + 6px); }
+@media (max-width: 1500px) { .bd-rankctl span { display: none; } }
+.bd-rankctl span { padding: 1px 5px; border-radius: 5px; background: rgba(8,10,14,.9); }
+.bd-slot-bad { left: calc(var(--cw, 200px) * .05); right: calc(var(--cw, 200px) * .05); }
+.bd-mod-list.full .bd-foot { left: calc(var(--cw) * .038); top: calc(var(--cw) * .03 + 40px); }
+.fr-galva { --rc: #dfe6f2; --sl: #5b9bff; }
+.fr-galva .bd-zoom-body { background: linear-gradient(180deg, #171d3d, #1a1220 80%); }
+@media (max-width: 1400px) { .bd-rankctl [data-remove] { position: absolute; right: 0; bottom: 22px; } }
+/* Mods accrus / légendaires : filets bleu-vert et fond presque noir, comme en jeu */
+.fr-l { --rc: #dfe5e6; --sl: #6fc7cb; }
+.fr-l .bd-zoom-body { background: linear-gradient(180deg, #14211f, #0a0f10 80%); }
+.bd-mod .bd-dps, .bd-mod-list:not(.full) .bd-mod .bd-dps { max-width: calc(100% - var(--cw, 200px) * .27); }
+.bd-mod-list .bd-mod.riv .bd-dps, .bd-mod-list:not(.full) .bd-mod.riv .bd-dps { max-width: calc(100% - var(--cw, 200px) * .27 - 30px); }
+
+/* ===== src/style/18-glossaire-mods.css ===== */
+/* Onglet Glossaire : mods et arcanes */
+.rs-ico.mod { object-fit: cover; border-radius: 4px; }
+.rs-part small { display: block; font-size: .72rem; color: var(--muted); text-align: left; }
+.gl { display: flex; gap: 28px; align-items: flex-start; }
+.gl-card.bd-zoom { position: relative; z-index: 0; flex: none; pointer-events: auto; filter: none; }
+.gl-nod .bd-drain { display: none; }
+.gl-arc { width: 160px; height: 160px; object-fit: contain; flex: none; }
+.gl-info { flex: 1; min-width: 0; max-width: 760px; }
+.gl-info h2 { font-size: 1.5rem; margin: 0 0 4px; }
+.gl-en { margin: 0 0 10px; font-size: 1.05rem; }
+.gl-en b { color: var(--gold); font-weight: 600; }
+.gl-info .rs-where p { font-size: 1.05rem; }
+.gl-facts { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 12px 0 0; }
+.gl-facts span { font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; }
+.gl-txt { white-space: pre-line; margin: 0; line-height: 1.45; }
+@media (max-width: 1100px) { .gl { flex-direction: column; } }
