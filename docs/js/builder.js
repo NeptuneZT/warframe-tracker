@@ -287,7 +287,7 @@ const dmgIcon = (k) => `<img class="bd-dmg-ico" src="${U(`img/dmg/${k}.png`)}" a
 
 // Mods conditionnels (sur élimination, tir à la tête, en visant…) : interrupteur ⚡ sur le mod posé (`b.mods[k].on`,
 // demande de l'utilisateur). Effet au rang max et au maximum des cumuls (texte du jeu), ajusté au rang comme les
-// autres effets, additif avec les mods. Clé = nom anglais. Non repris : bonus liés au combo, au premier tir du
+// autres effets, additif avec les mods. Clé = nom anglais. Non repris : bonus liés au premier tir du
 // chargeur, aux attaques lourdes/glissées, et « par statut » des Galvanisés (déjà dans la Surcharge d'État).
 const COND = {
   // Fusils, arcs, fusils de précision
@@ -340,6 +340,7 @@ const COND = {
   // Mêlée
   'Galvanized Steel': [['cd', 120]], // 30 % × 4
   'Galvanized Elementalist': [['sc', 120]], // 30 % × 4
+  'Galvanized Reflex': [['cini', 81.84]], // 20,46 × 4 (valeur exacte du wiki, arrondie à 20 en jeu)
   'Berserker Fury': [['fr', 70]], // 35 % × 2
   'Proton Snap': [
     ['toxin', 100],
@@ -366,8 +367,10 @@ const COND_LBL = {
   sc: 'Chances de statut',
   fr: "Cadence de tir / Vitesse d'attaque",
   rl: 'Vitesse de rechargement',
+  cini: 'Combo initial',
 };
-const condFmt = (fx, f = 1) => fx.map(([k, v]) => `+${fnum(v * f)} % ${COND_LBL[k] || ELEM_FR[k] || k}`).join(', ');
+const condFmt = (fx, f = 1) =>
+  fx.map(([k, v]) => `+${fnum(v * f)}${k === 'cini' ? '' : ' %'} ${COND_LBL[k] || ELEM_FR[k] || k}`).join(', ');
 // Effet « en visant » (texte du jeu « when Aiming ») : jamais dans les stats normales, seulement dans les sous-lignes
 // « En visant » (demande de l'utilisateur). Visée seule (Visée Durable, Cible Marquée, Concentration Critique) :
 // pas de ⚡, toujours comptée en visant ; double condition (« On Weak Point Hit: … when Aiming ») : ⚡ + visée.
@@ -396,6 +399,7 @@ function heavyFx(m) {
   if (sd) out.push(['sdmg', Number(sd[1])]);
   if (m.n === 'Hunter Munitions') out.push(['hm', 30]);
   if (m.n === 'Internal Bleeding' || m.n === 'Hemorrhage') out.push(['ib', 35]);
+  out.push(...comboDpsFx(m));
   return out;
 }
 function modEffects(it, b, aim = false) {
@@ -410,6 +414,7 @@ function modEffects(it, b, aim = false) {
     const f = ((eq.r + 1) / (m.m + 1)) * setMult(m, cnt[m.set] || 0);
     const fx = condActive(m, eq, aim) ? [...(m.fx || []), ...COND[m.n]] : m.fx;
     for (const [k, v] of heavyFx(m)) sum[k] = (sum[k] || 0) + v * f;
+    for (const [k, v] of comboFx(m)) if (!COMBO_DPS.has(k)) sum[k] = (sum[k] || 0) + v * f;
     if (!fx) continue;
     for (const [k, v] of fx) {
       if (ELEM_FR[k] && !PHYS.includes(k)) elems.push([k, v * f]);
@@ -418,6 +423,8 @@ function modEffects(it, b, aim = false) {
       if (PHYS.includes(k) && v && !(sum.phys ||= []).includes(k)) sum.phys.push(k);
     }
   }
+  // Ensemble Gladiateur : +10 % de critique en mêlée par pièce et par palier de combo (pièces de cette arme seulement)
+  if (cnt.Gladiator && hasCombo(it)) sum.cbcc = (sum.cbcc || 0) + 10 * cnt.Gladiator;
   return { sum, elems };
 }
 
@@ -886,6 +893,85 @@ function coTotal(d, c, co, n, sum) {
   return d.unit * Math.max(0, 1 + (sum.dmg || 0) / 100 + x);
 }
 
+// ===== src/configurateur/05b-combo.js =====
+// Combo de mêlée : multiplicateur, combo initial, efficacité et rythme des attaques lourdes.
+
+// ---------- Combo de mêlée (wiki « Melee Combo », lu le 23/12/2026 ; pas comparé à des dégâts relevés en jeu) ----------
+// Un palier tous les 20 points : 2x à 20 … 12x à 220. Le combo ne multiplie PAS les coups normaux : il augmente le critique (Coup de Sang,
+// ensemble Gladiateur) et le statut (Blessures Suintantes) de X % par palier au-dessus de 1x, et multiplie l'attaque lourde, qui le dépense.
+// `ui.combo` : palier choisi par l'utilisateur (colonne des stats), commun à toutes les mêlées comme `ui.corMax` ; le combo initial est un minimum.
+// Clés de `sum` : cini = combo initial, heff = efficacité, cbcc / cbsc = critique / statut par palier, cdur (s) et cdurp (%) = durée, cch = points en plus.
+const COMBO_ARMES = { 'Dex Nikana': { pas: 11, max: 11 }, 'Venka Prime': { max: 13 }, Xoris: { infini: true } };
+const COMBO_INNE = { 'Synoid Heliocor': 20, 'Furax Wraith': 20, 'Fragor Prime': 30 }; // combo initial de l'arme
+const COMBO_REGEN = 40; // points de combo initial rendus par seconde après une attaque lourde
+const HEFF_MAX = 90; // efficacité plafonnée (%)
+const hasCombo = (it) => isMelee(it) && !rulesOf(it).noCombo;
+const comboRule = (it) => ({ pas: 20, max: 12, ...COMBO_ARMES[it.n] });
+const comboTier = (it, pts) => {
+  const c = comboRule(it);
+  return pts < c.pas ? 1 : Math.min(c.max, Math.floor(pts / c.pas + 1e-6) + 1);
+};
+const comboPick = (it) => Math.max(1, Math.min(comboRule(it).max, Math.round(+ui.combo) || 1));
+// Bonus « par palier » : s'arrêtent à 12x (wiki Venka Prime)
+const comboSteps = (m) => Math.min(12, m) - 1;
+
+// Effets d'un mod sur le combo (texte anglais au rang max). Les effets sous condition (Réflexe Galvanisé) sont dans COND.
+const comboMemo = new WeakMap(); // relu des milliers de fois par « Build auto »
+function comboFx(m) {
+  const hit = comboMemo.get(m);
+  if (hit) return hit;
+  const out = [],
+    e = m.e || '';
+  const get = (re, k, sign = 1) => {
+    const x = re.exec(e);
+    if (x) out.push([k, sign * Number(x[1])]);
+  };
+  get(/([+-][\d.]+)% Heavy Attack Efficiency/i, 'heff');
+  get(/([+-][\d.]+) Initial Combo(?! for)/i, 'cini');
+  get(/\+([\d.]+)% Critical Chance stacks with Combo Multiplier/i, 'cbcc');
+  get(/\+([\d.]+)% Status Chance per Combo Multiplier/i, 'cbsc');
+  get(/([+-][\d.]+)s Combo Duration/i, 'cdur');
+  get(/([+-][\d.]+)% Combo Duration/i, 'cdurp');
+  get(/([+-][\d.]+)% (?:Additional )?Combo Count Chance(?! (?:while|on))/i, 'cch');
+  comboMemo.set(m, out);
+  return out;
+}
+// Ceux qui changent les dégâts (les autres sont affichés seulement)
+const COMBO_DPS = new Set(['heff', 'cini', 'cbcc', 'cbsc']);
+const comboDpsFx = (m) => comboFx(m).filter(([k]) => COMBO_DPS.has(k));
+
+// État du combo d'un build. m = palier des coups et de l'attaque lourde affichée ; mi = palier donné par le combo initial seul
+function comboState(it, sum) {
+  const ini = Math.max(0, (sum.cini || 0) + (COMBO_INNE[it.n] || 0)),
+    mi = comboTier(it, ini),
+    rule = comboRule(it),
+    base = it.bs.combo || 5;
+  return {
+    ini,
+    mi,
+    m: Math.max(comboPick(it), mi),
+    pick: comboPick(it),
+    max: rule.max,
+    eff: Math.max(0, Math.min(HEFF_MAX, sum.heff || 0)),
+    chance: sum.cch || 0,
+    dur0: rule.infini ? Infinity : base,
+    dur: rule.infini ? Infinity : Math.max(0.1, base * (1 + (sum.cdurp || 0) / 100) + (sum.cdur || 0)),
+  };
+}
+// Attaques lourdes enchaînées avec le combo initial seul. Une attaque toutes les : élan + animation (un coup à la vitesse d'attaque,
+// estimation), ou le temps de reconstituer le combo dépensé si c'est plus long. Palier retenu : le plus rentable parmi ceux possibles.
+function heavyChain(it, st, hit, wind, speed) {
+  const { pas } = comboRule(it),
+    act = wind + 1 / Math.max(0.05, speed);
+  let best = null;
+  for (let m = 1; m <= st.mi; m++) {
+    const t = Math.max(act, ((1 - st.eff / 100) * (m - 1) * pas) / COMBO_REGEN),
+      v = (hit(m) * m) / t;
+    if (!best || v > best.v) best = { v, m, t };
+  }
+  return best;
+}
+
 // ===== src/configurateur/06-stats.js =====
 // Calcul principal : computeStats(équipement, build) donne toutes les statistiques affichées.
 
@@ -909,6 +995,7 @@ const hasAim = (it, b) =>
 // Explosions d'une arme que le build proposé peut viser (« Attaque » de la fenêtre ✦). Reconnues au nom : `fall` est aussi la baisse
 // des dégâts avec la distance. L'attaque principale n'y est pas (déjà le choix par défaut), ni les frappes au sol,
 // ni le lancer chargé des glaives (objectif « Attaque lourde »).
+const GLAIVE_BOOM = 'Charged Throw Recall Explosion'; // détonation du glaive lancé (chargé) = son attaque lourde
 const RADIAL_RE = /Explosion|Radial|AoE|Detonation|Cloud|Blast|Bubble Collapse|Singularity/i;
 const mainAtk = (atks) => atks.find((a) => /^(Normal Attack|Default|Normal)$/i.test(a.n)) || atks[0];
 const radialsOf = (it) => {
@@ -995,6 +1082,13 @@ function computeStats(it, b, aim = false, atk = '') {
     }
   // Canonnade semi-auto : cadence de tir fixée à celle de l'arme, bonus et malus ignorés (wiki Semi-Rifle Cannonade)
   if (Object.values(b.mods).some((e) => CANNON_RE.test(MOD.get(e.id)?.n || ''))) sum.fr = 0;
+  // Combo : bonus par palier ajoutés au critique et au statut des coups ; refaits pour chaque palier de l'attaque lourde (ccHeavy)
+  const cb = hasCombo(it) ? comboState(it, sum) : null;
+  const comboCC = cb ? (sum.cbcc || 0) * comboSteps(cb.m) : 0;
+  if (cb) {
+    sum.cc = (sum.cc || 0) + comboCC;
+    sum.sc = (sum.sc || 0) + (sum.cbsc || 0) * comboSteps(cb.m);
+  }
   const atks0 = bs.atk && bs.atk.length ? bs.atk : [{ n: 'Normal Attack', spd: bs.fr, cc: bs.cc, cd: bs.cd, sc: bs.sc, dmg: bs.dmg || {} }];
   const atks = atks0.map((a) => incAttack(a, chosen));
   const main = mainAtk(atks);
@@ -1024,7 +1118,7 @@ function computeStats(it, b, aim = false, atk = '') {
     ['Statut', a._o.sc * 100, scOf(a) * 100, '%', false, '', scTip(scOf(a), d)],
   ];
   const sections = [];
-  sections.dps = { main: 0, inc: 0, heavy: 0, status: 0, armor: 0 }; // valeurs de référence (gain des mods et arcanes, GOALS)
+  sections.dps = { main: 0, inc: 0, heavy: 0, hdps: 0, status: 0, armor: 0 }; // valeurs de référence (gain des mods et arcanes, GOALS)
   sections.dps.el = md.out; // types de dégâts de l'attaque principale (contrôle des éléments du build proposé, autoBuild)
   const melee = isMelee(it);
   const co = coSources(it, b);
@@ -1113,15 +1207,52 @@ function computeStats(it, b, aim = false, atk = '') {
         ['Portée', bs.rng, bs.rng + (sum.rngf || 0), 'm'],
         ...((main.slam ?? bs.slam) ? [['Frappe au sol', main.slam ?? bs.slam, (main.slam ?? bs.slam) * ratio, 1]] : []),
         ...((main.slide ?? bs.slide) ? [['Attaque glissée', main.slide ?? bs.slide, (main.slide ?? bs.slide) * ratio, 1]] : []),
-        ...(bs.combo ? [['Durée du combo', bs.combo, bs.combo, 's']] : []),
         ...(bs.ft ? [['Enchaînement', bs.ft * 100, bs.ft * 100, '%']] : []),
         ['Dégâts par seconde', base0 * (1 + o.cc * (o.cd - 1)) * bs.fr, dps(md.total * coF, main, bs.fr * pc('fr')), 0],
         ...statusRows(base0 * (1 + o.cc * (o.cd - 1)) * bs.fr, sections.dps.main),
       ],
     });
+    if (cb) {
+      sections.combo = cb;
+      const inne = COMBO_INNE[it.n] || 0;
+      sections.push({
+        title: 'Combo',
+        rows: [
+          [
+            'Combo initial',
+            inne,
+            cb.ini,
+            0,
+            false,
+            '',
+            noTips
+              ? ''
+              : tipBox('Combo initial', `Points de combo toujours disponibles : <b>${Math.floor(cb.ini)}</b>, soit <b>${cb.mi}x</b>.`, [
+                  `Un palier tous les ${comboRule(it).pas} points, jusqu'à ${cb.max}x.`,
+                  `Après une attaque lourde, ils reviennent à raison de ${COMBO_REGEN} par seconde.`,
+                ]),
+          ],
+          cb.dur === Infinity ? ['Durée du combo', 0, 'illimitée', 'txt'] : ['Durée du combo', cb.dur0, cb.dur, 's'],
+          [
+            'Efficacité attaque lourde',
+            0,
+            cb.eff,
+            '%',
+            false,
+            '',
+            noTips
+              ? ''
+              : tipBox('Efficacité des attaques lourdes', 'Part du combo gardée après une attaque lourde (plafond du jeu : 90 %).', [
+                  ...((sum.heff || 0) > HEFF_MAX ? [`Ton build atteint ${fnum(sum.heff)} % : le surplus est perdu.`] : []),
+                ]),
+          ],
+          ...(cb.chance ? [['Points de combo en plus', 0, cb.chance, '%']] : []),
+        ],
+      });
+    }
     if (bs.heavy) {
       // Glaives : l'attaque lourde est la détonation du lancer (chargé) ; le coup direct n'a pas ces bonus (wiki)
-      const boom = atks.find((x) => x.n === 'Charged Throw Recall Explosion');
+      const boom = atks.find((x) => x.n === GLAIVE_BOOM);
       const h = boom || main,
         sumH = { ...sum, dmg: (sum.dmg || 0) + (sum.hdmg || 0) };
       const dm = attackDamage(main.dmg, sumH, elems, pg),
@@ -1129,9 +1260,18 @@ function computeStats(it, b, aim = false, atk = '') {
         rH = base0 ? dm.total / base0 : 1;
       const h0 = boom ? Object.values(boom._o.dmg).reduce((x, v) => x + v, 0) : bs.heavy,
         h1 = boom ? dh.total : bs.heavy * rH;
-      const ccH = h.cc * Math.max(0, 1 + ((sum.cc || 0) + (sum.hcc || 0)) / 100) + (h.ccF || 0);
+      const ccHeavy = (m) =>
+        h.cc * Math.max(0, 1 + ((sum.cc || 0) - comboCC + (sum.cbcc || 0) * (cb ? comboSteps(m) : 0) + (sum.hcc || 0)) / 100) +
+        (h.ccF || 0);
+      const mH = cb ? cb.m : 1,
+        ccH = ccHeavy(mH);
       const avg = (d, cc, cd) => d * (1 + cc * (cd - 1));
-      sections.dps.heavy = avg(h1, ccH, cdOf(h));
+      sections.dps.heavy = avg(h1, ccH, cdOf(h)) * mH;
+      const wind = bs.wind ? bs.wind / Math.max(0.01, 1 + (sum.hwind || 0) / 100) : 0;
+      // Enchaînées : sans mod (combo initial de l'arme seul), puis avec le build. Pas pour un glaive (durée du lancer inconnue)
+      const chain = cb && wind && !boom ? heavyChain(it, cb, (m) => avg(h1, ccHeavy(m), cdOf(h)), wind, bs.fr * pc('fr')) : null;
+      const chain0 = chain && heavyChain(it, comboState(it, {}), () => avg(h0, h._o.cc, h._o.cd), bs.wind, bs.fr);
+      if (chain) sections.dps.hdps = chain.v;
       sections.push({
         title: 'Attaque lourde',
         sub: boom ? 'lancer chargé + détonation' : '',
@@ -1145,7 +1285,7 @@ function computeStats(it, b, aim = false, atk = '') {
             '',
             tipBox(
               boom ? 'Détonation du glaive' : "Dégâts de l'attaque lourde",
-              "À multiplier par le multiplicateur de combo, dépensé par l'attaque lourde.",
+              "Sans le multiplicateur de combo, comme dans l'arsenal : voir « Moyenne à … de combo » plus bas.",
               [
                 "« Dégâts de Mêlée sur Attaque Lourde » (Coup Mortel, Riven) s'additionne à Point de Pression.",
                 ...(boom ? ["Valeurs du lancer chargé. Le coup direct du glaive n'a pas les bonus d'attaque lourde."] : []),
@@ -1167,8 +1307,28 @@ function computeStats(it, b, aim = false, atk = '') {
           ],
           ['Dégâts critiques', h._o.cd, cdOf(h), 'x'],
           ['Moyenne avec critiques', avg(h0, h._o.cc, h._o.cd), avg(h1, ccH, cdOf(h)), 0],
+          ...(mH > 1 ? [[`Moyenne à ${mH}x de combo`, avg(h0, h._o.cc, h._o.cd), sections.dps.heavy, 0]] : []),
+          ...(chain
+            ? [
+                [
+                  'DPS attaque lourde',
+                  chain0.v,
+                  chain.v,
+                  0,
+                  false,
+                  '',
+                  noTips
+                    ? ''
+                    : tipBox('Attaques lourdes enchaînées', 'Avec le combo initial seul, sans frapper normalement entre deux.', [
+                        `Ici : une attaque à <b>${chain.m}x</b> toutes les <b>${fnum(chain.t)} s</b>.`,
+                        `Combo initial : ${COMBO_REGEN} points rendus par seconde. L'efficacité réduit les points dépensés, donc l'attente.`,
+                        "Estimation : durée d'une attaque = élan + un coup à ta vitesse d'attaque.",
+                      ]),
+                ],
+              ]
+            : []),
           ...(bs.hslam ? [['Frappe au sol', bs.hslam, bs.hslam * rH, 1]] : []),
-          ...(bs.wind ? [['Élan', bs.wind, bs.wind / Math.max(0.01, 1 + (sum.hwind || 0) / 100), 's', true]] : []),
+          ...(bs.wind ? [['Élan', bs.wind, wind, 's', true]] : []),
         ],
         dmg: boom ? dh : undefined,
       });
@@ -1250,7 +1410,16 @@ function computeStats(it, b, aim = false, atk = '') {
     }
     const st = statusRatio(dr, sum, elems, scOf(ra), ccOf(ra), f);
     const ar = armorDps(dr, sum, scOf(ra), hits, v, st, tot ? dr.total / tot : 1);
-    sections.dps.rad = { main: v, status: v * (1 + st.r * (tot ? dr.total / tot : 1)), armor: ar.v, arm: ar, inc: 0, heavy: 0, el: dr.out };
+    sections.dps.rad = {
+      main: v,
+      status: v * (1 + st.r * (tot ? dr.total / tot : 1)),
+      armor: ar.v,
+      arm: ar,
+      inc: 0,
+      heavy: 0,
+      hdps: 0,
+      el: dr.out,
+    };
   }
 
   // Une section par attaque (attaque normale, lancer, attaque radiale…), sans les doublons ni les frappes au sol
@@ -1312,7 +1481,7 @@ function computeStats(it, b, aim = false, atk = '') {
     if (co.pct && coN && c.m !== 'none')
       after.push([`Total avec ${coN} statut${coN > 1 ? 's' : ''}`, d.total, coTotal(d, c, co, coN, sum), 1]);
     sections.push({ title, rows, dmg: d, after });
-    if (sections.length >= 7) break;
+    if (sections.length >= (cb ? 8 : 7)) break; // « Combo » en plus pour les mêlées
   }
   sections.arcs = arcExtra;
   sections.co = { ...co, n: coN, other: coW(it)?.[''] || [] };
@@ -1410,12 +1579,18 @@ const GOALS = {
   armor: { l: 'DPS contre armure', s: 'DPS armure', k: 'armor' },
   dps: { l: 'DPS brut', k: 'main' },
   heavy: { l: 'Attaque lourde', k: 'heavy' },
+  hdps: { l: 'DPS attaque lourde', s: 'DPS lourde', k: 'hdps' },
 };
 // Limites du calcul, visibles sous « Objectif » et dans la fenêtre des arcanes (demande de l'utilisateur)
 const ARMOR_NOTE =
   "Estimation : cible à 2700 d'armure, sans boucliers, qui survit assez longtemps. Cumuls de Viral et de Corrosif et retrait d'armure du Feu : ce que l'arme peut maintenir seule. Non comptés : Magnétique, pouvoirs et équipiers.";
 const GOAL_NOTE = { armor: ARMOR_NOTE };
-const goalsOf = (it) => (!it || isFrame(it) ? [] : Object.keys(GOALS).filter((g) => g !== 'heavy' || it.bs?.heavy));
+const isHeavyGoal = (g) => g === 'heavy' || g === 'hdps'; // pas pour une explosion visée
+const isGlaive = (it) => !!it.bs?.atk?.some((a) => a.n === GLAIVE_BOOM);
+const goalsOf = (it) =>
+  !it || isFrame(it)
+    ? []
+    : Object.keys(GOALS).filter((g) => !isHeavyGoal(g) || (it.bs?.heavy && (g === 'heavy' || (it.bs.wind && !isGlaive(it))))); // glaives : durée du lancer inconnue
 const goalOf = (it) => (goalsOf(it).includes(ui.goal) ? ui.goal : 'armor');
 // noTips : bulles d'aide sautées pendant les recherches (des milliers de calculs, seules les valeurs servent)
 const dpsVal = (it, b, aim, atk) => {
@@ -1515,7 +1690,7 @@ function arcGains(it, b, list, idx) {
   return out;
 }
 const pctTxt = (p) => `${p > 0 ? '+' : '−'}${Math.abs(p).toLocaleString('fr-FR', { maximumFractionDigits: Math.abs(p) >= 10 ? 0 : 1 })} %`;
-function dpsBadge(g) {
+function dpsBadge(g, it = current()) {
   if (!g || (Math.abs(g.p) < 0.05 && !(Math.abs(g.pi || 0) >= 0.05))) return '';
   const n0 = (v) => Math.round(v).toLocaleString('fr-FR');
   const tip =
@@ -1525,8 +1700,10 @@ function dpsBadge(g) {
     (g.goal === 'armor'
       ? '\nEstimation : Viral, Corrosif, Feu et effets de statut compris'
       : g.goal === 'heavy'
-        ? "\nDégâts moyens d'un coup, sans le multiplicateur de combo"
-        : '\nSans les dégâts des effets de statut');
+        ? `\nDégâts moyens d'un coup, multipliés par le combo (${comboPick(it)}x choisi, ou le combo initial s'il donne plus)`
+        : g.goal === 'hdps'
+          ? '\nAttaques lourdes enchaînées avec le combo initial (estimation)'
+          : '\nSans les dégâts des effets de statut');
   // Cadre en haut à gauche : gain, puis mod à remplacer (demande de l'utilisateur) ; en bas, dépassement de capacité (Forma : fitJobs)
   const foot =
     g.left < 0
@@ -1852,6 +2029,9 @@ function incParse(l, lsc, fx) {
     (m = /^([+-]?[\d.]+)% (Reload Speed|Fire Rate|Attack Speed|Magazine Capacity|Multishot|Critical Damage|Status Duration)\.?$/i.exec(l))
   )
     fx.push({ k: INC_SUM[Object.keys(INC_SUM).find((x) => x.toLowerCase() === m[2].toLowerCase())], v: n(m[1]), sum: true });
+  else if ((m = /^\+([\d.]+) Initial Combo\.?$/i.exec(l))) fx.push({ k: 'cini', v: n(m[1]), sum: true });
+  else if ((m = /^\+([\d.]+)% Heavy Attack Efficiency\.?$/i.exec(l))) fx.push({ k: 'heff', v: n(m[1]), sum: true });
+  else if ((m = /^\+([\d.]+)% Heavy Attack Wind Up Speed\.?$/i.exec(l))) fx.push({ k: 'hwind', v: n(m[1]), sum: true });
   else if ((m = /^([+-]?[\d.]+) Range\.?$/i.exec(l))) fx.push({ k: 'rngf', v: n(m[1]), sum: true });
   else if ((m = /^([+-]?[\d.]+)% Direct Damage per Status Type affecting the target\.?$/i.exec(l))) fx.push({ k: 'co', v: n(m[1]) });
 }
@@ -1872,6 +2052,9 @@ const INC_LBL = {
   cd: ' % de dégâts critiques',
   sdur: ' % de durée de statut',
   rngf: ' m de portée',
+  cini: ' de combo initial',
+  heff: " % d'efficacité des attaques lourdes",
+  hwind: " % de vitesse d'élan",
   co: ' % de dégâts par statut',
 };
 const incFxText = (fx) =>
@@ -1974,6 +2157,9 @@ function incarnonHtml(it, b) {
 // ===== src/configurateur/11-panneau-stats.js =====
 // Panneau des statistiques à gauche des emplacements.
 
+const COMBO_TIP =
+  "Multiplicateur de combo atteint en combat. Il ne multiplie pas les coups normaux : il augmente Coup de Sang, Blessures Suintantes et l'ensemble Gladiateur, et multiplie l'attaque lourde.";
+const comboList = (it) => Array.from({ length: comboRule(it).max }, (_, i) => [i + 1, `${i + 1}x`]);
 function statsHtml(it, b) {
   const secs = computeStats(it, b);
   if (!secs) return '';
@@ -2092,9 +2278,19 @@ function statsHtml(it, b) {
         <div class="bd-pg-row"><select id="bd-pg-el" class="bd-pg-el"><option value="">Aucun</option>${PG_EL.map((k) => `<option value="${k}"${pgB.k === k ? ' selected' : ''}>${ELEM_FR[k]}</option>`).join('')}</select>
           <input id="bd-pg-v" class="bd-pg-v" type="number" min="${PG_MIN}" max="${PG_MAX}" step="0.5" value="${pgB.v || PG_MAX}"${pgB.k ? '' : ' disabled'}><span class="muted small">% des dégâts de base (${PG_MIN} à ${PG_MAX})</span></div></div>`
     : '';
+  // Combo de mêlée : palier commun à toutes les mêlées (ui.combo, demande de l'utilisateur, 23/12/2026)
+  const cb = secs.combo;
+  const comboBox = cb
+    ? `<div class="bd-stat-sec bd-combo"><label class="bd-combo-pick" title="${esc(COMBO_TIP)}"><span class="bd-stats-title">Combo atteint</span>
+        <select id="bd-combo" class="rep-input">${comboList(it)
+          .map(([v, l]) => `<option value="${v}"${v === cb.pick ? ' selected' : ''}>${l}</option>`)
+          .join('')}</select></label>${
+          cb.mi > cb.pick ? `<p class="muted small bd-stat-note">Compté à ${cb.mi}x : c\'est ce que donne ton combo initial.</p>` : ''
+        }</div>`
+    : '';
   const note = isFrame(it)
     ? ''
-    : '<p class="muted small bd-stat-note">Sans combo ni bonus conditionnels autres que la Surcharge d\'État (selon le nombre de statuts choisi) ; mods conditionnels et arcanes déclenchées comptés seulement si ⚡ est activé (max des cumuls), effets « en visant » seulement dans les lignes « En visant ». Critiques : moyenne pour le DPS.</p>';
+    : `<p class="muted small bd-stat-note">${cb ? 'Combo et bonus par statut : selon les réglages en haut de la colonne' : "Sans combo ni bonus conditionnels autres que la Surcharge d'État (selon le nombre de statuts choisi)"} ; mods conditionnels et arcanes déclenchées comptés seulement si ⚡ est activé (max des cumuls), effets « en visant » seulement dans les lignes « En visant ». Critiques : moyenne pour le DPS.</p>`;
   // Arch-gun : réglage commun à tous (ui.sol, demande de l'utilisateur, 22/12/2026)
   const solBox = it.bsS
     ? `<div class="bd-sol" role="group" aria-label="Où l'arme est utilisée">${[
@@ -2107,7 +2303,7 @@ function statsHtml(it, b) {
         )
         .join('')}</div>`
     : '';
-  return solBox + coBox + pgBox + html + shards + arcs + note;
+  return solBox + comboBox + coBox + pgBox + html + shards + arcs + note;
 }
 
 // ===== src/configurateur/12-index.js =====
@@ -2218,6 +2414,11 @@ const RIV_FX = {
   WeaponMeleeHeavyAttackDamageMod: 'hdmg',
   WeaponMeleeHeavyAttackChargeMod: 'hwind',
   WeaponStatusDamage: 'sdmg',
+  WeaponMeleeComboInitialBonusMod: 'cini',
+  WeaponMeleeComboEfficiencyMod: 'heff',
+  ComboDurationMod: 'cdur',
+  WeaponMeleeComboPointsOnHitMod: 'cch',
+  WeaponMeleeComboBonusOnHitMod: 'cch',
 };
 const RIV_POLS = ['madurai', 'vazarin', 'naramon'];
 // Famille Riven (wiki « Family ») : la bibliothèque est partagée par toutes les armes de la famille
@@ -2736,7 +2937,7 @@ function autoBuild0(it, o = {}) {
 function autoBuild1(it, o = {}) {
   const ra = radialsOf(it).find((x) => x.n === o.atk),
     atk = ra ? ra.n : ''; // explosion visée (sinon attaque principale)
-  const goal = goalsOf(it).includes(o.goal) && !(atk && o.goal === 'heavy') ? o.goal : 'armor',
+  const goal = goalsOf(it).includes(o.goal) && !(atk && isHeavyGoal(o.goal)) ? o.goal : 'armor',
     gk = GOALS[goal].k,
     maxF = Math.max(o.forma ?? 6, formaMin(it)),
     elK = autoElOk(it, o.el, ra) ? o.el : 'free',
@@ -3108,10 +3309,11 @@ function autoHtml(it) {
         <label>Objectif ${sel(
           'goal',
           goalsOf(it)
-            .filter((g) => !(ra && g === 'heavy'))
+            .filter((g) => !(ra && isHeavyGoal(g)))
             .map((g) => [g, (ra ? AUTO_GOAL_RAD : AUTO_GOAL_L)[g]]),
         )}</label>
         ${r.goal === 'armor' ? `<label title="Cumuls de Corrosif possibles : 10, +2 par fragment Émeraude, +3 par Émeraude Tauforgée">Corrosif max ${sel('cor', COR_MAX)}</label>` : ''}
+        ${hasCombo(it) && r.goal !== 'hdps' ? `<label title="${esc(COMBO_TIP)}">Combo ${sel('combo', comboList(it))}</label>` : ''}
         <label>Éléments ${sel(
           'el',
           Object.entries(AUTO_EL)
@@ -3151,6 +3353,7 @@ function openAuto() {
   auto = {
     goal: goalOf(it),
     cor: corMax(),
+    combo: comboPick(it),
     atk: '',
     el: auto?.el || 'free',
     forma: auto?.forma ?? 6,
@@ -3166,13 +3369,15 @@ function openAuto() {
   back.addEventListener('change', (e) => {
     const k = e.target.dataset.auto;
     if (!k) return;
-    auto[k] = k === 'cond' || k === 'umb' ? e.target.checked : k === 'forma' || k === 'cor' ? +e.target.value : e.target.value;
+    auto[k] =
+      k === 'cond' || k === 'umb' ? e.target.checked : k === 'forma' || k === 'cor' || k === 'combo' ? +e.target.value : e.target.value;
     if (k === 'umb') {
       ui.autoUmb = auto.umb;
       saveUi();
     }
-    if (k === 'cor') {
+    if (k === 'cor' || k === 'combo') {
       ui.corMax = auto.cor;
+      ui.combo = auto.combo;
       saveUi();
       renderMain();
       renderMods();
@@ -5972,6 +6177,13 @@ tab.addEventListener('change', (e) => {
     $('#bd-goal')?.focus();
     renderMods();
   }
+  if (e.target.id === 'bd-combo') {
+    ui.combo = +e.target.value;
+    saveUi();
+    renderMain();
+    $('#bd-combo')?.focus();
+    renderMods();
+  }
   if (e.target.id === 'bd-cor') {
     ui.corMax = +e.target.value;
     saveUi();
@@ -6412,6 +6624,7 @@ WF.builderRefresh = () => {
 // Accès pour l'onglet Preset (presets.js)
 WF.builderApi = {
   rivReadImage,
+  ui,
   zoomHtml,
   frameCls,
   compatLabel,

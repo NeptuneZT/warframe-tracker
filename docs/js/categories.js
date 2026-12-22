@@ -172,6 +172,7 @@
       ground: true,
     },
     archmelee: {
+      noCombo: true, // pas de combo en Archwing
       label: 'Arch-mêlée',
       kind: 'melee',
       modFamily: 'm_am',
