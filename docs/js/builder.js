@@ -1440,7 +1440,7 @@ function dpsGains(it, b, list) {
   for (const m of list) {
     if (
       used.has(m.u) ||
-      conflictSlot(b, m) ||
+      conflictSlot(it, b, m) ||
       (!m.fx?.length && !COND[m.n] && !heavyFx(m).length && !/Damage per Status Type/i.test(m.e || ''))
     )
       continue;
@@ -2857,7 +2857,8 @@ function autoBuild1(it, o = {}) {
     if (!COMPOSE[c]) continue;
     let best = null;
     for (const [m1, m2] of pairs) {
-      if (!COMPOSE[c].every((k) => elOf(m1).includes(k) || elOf(m2).includes(k)) || conflictSlot(b, m1) || conflictSlot(b, m2)) continue;
+      if (!COMPOSE[c].every((k) => elOf(m1).includes(k) || elOf(m2).includes(k)) || conflictSlot(it, b, m1) || conflictSlot(it, b, m2))
+        continue;
       const ok1 = free.filter((s) => !b.mods[s.k] && fits(it, m1, s)),
         ok2 = free.filter((s) => !b.mods[s.k] && fits(it, m2, s));
       for (const s1 of ok1)
@@ -2903,7 +2904,7 @@ function autoBuild1(it, o = {}) {
         return;
       }
       for (const m of tops[i])
-        if (!usedIds(b0).has(m.u) && !conflictSlot(b0, m))
+        if (!usedIds(b0).has(m.u) && !conflictSlot(it, b0, m))
           for (const s of placeOpts(b0, m)) put({ ...b0, mods: { ...b0.mods, [s.k]: entry(m) } }, i + 1);
     };
     put(b, 0);
@@ -2928,11 +2929,11 @@ function autoBuild1(it, o = {}) {
         if (v > cur * 1.0005 && (!best || v > best.v)) best = { v, b: b2 };
       };
       for (const m of cands) {
-        if (have.has(m.u) || conflictSlot(b, m)) continue;
+        if (have.has(m.u) || conflictSlot(it, b, m)) continue;
         for (const s of placeOpts(b, m)) tryB({ ...b, mods: { ...b.mods, [s.k]: entry(m) } });
       }
       for (const [m1, m2] of pairs) {
-        if (have.has(m1.u) || have.has(m2.u) || conflictSlot(b, m1) || conflictSlot(b, m2)) continue;
+        if (have.has(m1.u) || have.has(m2.u) || conflictSlot(it, b, m1) || conflictSlot(it, b, m2)) continue;
         const ok1 = free.filter((s) => !b.mods[s.k] && fits(it, m1, s)),
           ok2 = free.filter((s) => !b.mods[s.k] && fits(it, m2, s));
         for (const s1 of ok1)
@@ -2953,7 +2954,7 @@ function autoBuild1(it, o = {}) {
           if (have.has(m.u) || !fits(it, m, s)) continue;
           const rest = { ...b.mods };
           delete rest[s.k];
-          if (conflictSlot({ ...b, mods: rest }, m)) continue;
+          if (conflictSlot(it, { ...b, mods: rest }, m)) continue;
           const b2 = { ...b, mods: { ...rest, [s.k]: entry(m) } };
           if (capLeft(b2) < 0) continue;
           const v = val(b2);
@@ -2973,7 +2974,7 @@ function autoBuild1(it, o = {}) {
       const have = usedIds(b),
         spare = free.find((s) => !b.mods[s.k]);
       const top = cands
-        .filter((m) => !have.has(m.u) && !conflictSlot(b, m) && fits(it, m, spare))
+        .filter((m) => !have.has(m.u) && !conflictSlot(it, b, m) && fits(it, m, spare))
         .map((m) => [m, val({ ...b, mods: { ...b.mods, [spare.k]: entry(m) } })])
         .filter((x) => x[1] > cur * 1.0005)
         .sort((x, y) => y[1] - x[1])
@@ -2989,10 +2990,10 @@ function autoBuild1(it, o = {}) {
           for (let k = i + 1; k < top.length; k++) {
             const m1 = top[i],
               m2 = top[k];
-            if (!fits(it, m1, s) || conflictSlot({ ...b, mods: rest }, m1)) continue;
+            if (!fits(it, m1, s) || conflictSlot(it, { ...b, mods: rest }, m1)) continue;
             const r1 = { ...rest, [s.k]: entry(m1) };
             const s2 = free.find((x) => !r1[x.k] && fits(it, m2, x));
-            if (!s2 || conflictSlot({ ...b, mods: r1 }, m2)) continue;
+            if (!s2 || conflictSlot(it, { ...b, mods: r1 }, m2)) continue;
             const b2 = { ...b, mods: { ...r1, [s2.k]: entry(m2) } };
             if (capLeft(b2) < 0) continue;
             const v = val(b2);
@@ -3362,7 +3363,7 @@ function modIssues(it, b) {
         CANNON_RE.test(m.n) ? 'Canonnade : armes à tir semi-automatique seulement' : 'Ce mod ne se pose pas sur cet emplacement',
       );
     else {
-      const c = conflictSlot(seen, m);
+      const c = conflictSlot(it, seen, m);
       if (c) out.set(s.k, `Incompatible avec ${MOD.get(seen.mods[c].id)?.f || 'un autre mod posé'}`);
       else seen.mods[s.k] = e;
     }
@@ -4367,7 +4368,7 @@ function renderMods() {
       list
         .map(
           (m) => `
-      <div class="bd-mod ${frameCls(m)} ${used.has(m.u) ? 'used' : conflictSlot(b, m) ? 'conflict' : ''}" data-mod="${m.i}" draggable="${used.has(m.u) ? 'false' : 'true'}">
+      <div class="bd-mod ${frameCls(m)} ${used.has(m.u) ? 'used' : conflictSlot(it, b, m) ? 'conflict' : ''}" data-mod="${m.i}" draggable="${used.has(m.u) ? 'false' : 'true'}">
         ${
           modFull
             ? zoomHtml(m, m.m, listDrain(m), (cnt[m.set] || 0) + (used.has(m.u) ? 0 : 1))
@@ -4412,13 +4413,15 @@ function commit(it) {
   if (!document.querySelector(`.bd-item[data-item="${CSS.escape(it.u)}"]`)?.classList.contains('has-build')) renderItems();
 }
 
-// Emplacement d'un mod déjà installé qui empêche la pose de m (le même mod ou une variante incompatible)
-function conflictSlot(b, m, exceptKey) {
+// Emplacement d'un mod déjà installé qui empêche la pose de m (le même mod ou une variante incompatible).
+// Noctua accepte plusieurs Cantiques à la fois (son passif, wiki « Khra Canticle »).
+const isCanticle = (m) => / Canticle$/.test(m.n);
+function conflictSlot(it, b, m, exceptKey) {
   const set = CONFLICT.get(m.n);
   for (const [k, e] of Object.entries(b.mods)) {
     if (k === exceptKey) continue;
     const o = MOD.get(e.id);
-    if (o && (o.u === m.u || set?.has(o.n) || (m.riv && o.riv))) return k; // un seul Riven par arme
+    if (o && (o.u === m.u || (set?.has(o.n) && !(it.n === 'Noctua' && isCanticle(m) && isCanticle(o))) || (m.riv && o.riv))) return k; // un seul Riven par arme
     // Un seul augment par pouvoir (wiki « Warframe Augment Mods » : « Only one augment of an ability can be equipped »)
     const ta = augTarget(m);
     if (o && ta && o.u !== m.u && augTarget(o) === ta && o.c.trim() === m.c.trim()) return k;
@@ -4441,7 +4444,7 @@ function place(m, slotKey) {
   if (!it) return;
   const slots = slotsOf(it);
   const b0 = getBuild(it);
-  const clash = conflictSlot(b0, m, slotKey);
+  const clash = conflictSlot(it, b0, m, slotKey);
   if (clash) return flash(clash);
   let s = slotKey && slots.find((x) => x.k === slotKey);
   if (s && !fits(it, m, s)) return;
