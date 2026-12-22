@@ -3415,6 +3415,11 @@ function drainOf(m, rank, slotPol, kind) {
 // seulement (jamais directement l'Exilus ni l'Aura) ; pas d'arme principale, Archwing, Arch-gun, Arch-mêlée ni Nécromech.
 const umbraOk = (it) => !!rulesOf(it).umbra;
 const polOf = (b, s) => (s.k in b.pol ? b.pol[s.k] : s.pol);
+function setPol(b, s, p) {
+  if (p === s.pol)
+    delete b.pol[s.k]; // retour à la polarité d'origine
+  else b.pol[s.k] = p;
+}
 
 function capacity(it, b) {
   const total0 = it.cap * (b.potato === false ? 1 : 2);
@@ -4458,6 +4463,19 @@ function place(m, slotKey) {
   commit(it);
 }
 
+// Après l'échange de deux mods : les polarités suivent les mods (demande de l'utilisateur, 22/12/2026 : ranger comme en jeu), sauf si les
+// laisser en place coûte moins de capacité (deux mods mal placés que l'échange remet sur leur polarité).
+// Une polarité ne va jamais sur un emplacement qui n'en a pas (sa demande) : dans ce cas elles restent en place.
+// Le nombre de Forma ne change pas. Rien si le jeu refuse la polarité à l'arrivée (Umbra sur l'Exilus).
+function swapPol(it, b, s1, s2) {
+  const p1 = polOf(b, s1),
+    p2 = polOf(b, s2);
+  if (!p1 || !p2 || p1 === p2 || polBad(it, s1, p2) || polBad(it, s2, p1)) return;
+  const cost = (s, p) => drainOf(MOD.get(b.mods[s.k].id), b.mods[s.k].r, p, s.kind).v;
+  if (cost(s1, p1) + cost(s2, p2) < cost(s1, p2) + cost(s2, p1)) return;
+  setPol(b, s1, p2);
+  setPol(b, s2, p1);
+}
 function moveSlot(from, to) {
   const it = current();
   if (!it || from === to) return;
@@ -4470,8 +4488,10 @@ function moveSlot(from, to) {
   if (!a || !sf || !st) return;
   if (!fits(it, MOD.get(a.id), st) || (c && !fits(it, MOD.get(c.id), sf))) return;
   b.mods[to] = a;
-  if (c) b.mods[from] = c;
-  else delete b.mods[from];
+  if (c) {
+    b.mods[from] = c;
+    swapPol(it, b, sf, st);
+  } else delete b.mods[from];
   commit(it);
 }
 
@@ -5464,8 +5484,7 @@ pop.addEventListener('click', (e) => {
   } else if (pp) {
     const s = slotsOf(it).find((x) => x.k === popCtx.slot);
     const v = pp.dataset.pickPol;
-    if (v === s.pol) delete b.pol[s.k];
-    else b.pol[s.k] = v;
+    setPol(b, s, v);
   } else return;
   closePop();
   commit(it);
@@ -5668,15 +5687,17 @@ tab.addEventListener('click', (e) => {
   if (t.closest('#bd-reset')) {
     const it = current();
     if (!it) return;
-    const name = slotState(it).names[slotState(it).cur];
+    const { cur, names } = slotState(it),
+      name = names[cur];
     WF.dialog
       .confirm(
-        `Vider la configuration de ${it.f}${name ? ` (« ${name} »)` : ''} ?\nLes mods, polarités, arcanes et fragments de ce build seront retirés.`,
+        `Vider la configuration de ${it.f}${name ? ` (« ${name} »)` : ''} ?\nLes mods, polarités, arcanes et fragments de ce build seront retirés.${name ? `\nSon nom redeviendra « ${cur + 1} ».` : ''}`,
         { title: 'Vider la configuration', ok: 'Vider', danger: true },
       )
       .then((ok) => {
         if (!ok || current() !== it) return;
         delete builds()[it.u];
+        if (name) renameBuild(it, cur, ''); // nom d'origine = numéro (demande de l'utilisateur, 22/12/2026)
         S.save();
         target = null;
         renderItems();
