@@ -475,6 +475,11 @@ img.broken { visibility: hidden; }
 .bd-bslot:hover { border-color: var(--gold-dim); color: var(--text, #ddd); }
 .bd-bslot.filled { color: var(--text, #ddd); }
 .bd-bslot.active { border-color: var(--gold); color: var(--gold); background: rgba(212, 175, 55, .08); }
+.bd-bslot.bd-bshare { border-color: var(--gold-dim); color: var(--gold); }
+.bd-bslot.bd-bshare.done { border-color: var(--ok); color: #a6ebc5; }
+.bd-code { display: flex; gap: 6px; align-items: center; margin: 0 2px 0 auto; }
+.bd-code .rep-input { width: 230px; height: 34px; }
+.bd-code .bd-bslot { min-width: 74px; }
 .bd-bslot.bs-dragging { opacity: .4; }
 .bd-bslot.drop-over { border-style: dashed; border-color: var(--gold); background: rgba(212, 175, 55, .18); }
 .bd-bcopy { min-width: 34px; padding: 0; font-size: 1rem; }
@@ -821,6 +826,8 @@ img.broken { visibility: hidden; }
 }
 .bd-polf button.active { border-color: var(--gold); background: rgba(212,178,106,.15); }
 .bd-f-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--muted); }
+.bd-f-row[hidden] { display: none; }
+.bd-f-row select { min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
 .bd-goal-note { margin: -4px 0 0; padding-left: 8px; border-left: 2px solid var(--gold); font-size: .72rem; line-height: 1.4; color: var(--muted); }
 .bd-goal-note[hidden] { display: none; }
 .bd-reset { font-size: .8rem; padding: 6px 10px; }

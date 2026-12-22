@@ -244,7 +244,7 @@
       if (!fx) continue;
       for (const [k, v] of fx) {
         if (ELEM_FR[k] && !PHYS.includes(k)) elems.push([k, v * f]);
-        else sum[k] = (sum[k] || 0) + v * f;
+        else sum[k] = (sum[k] || 0) + v * f * (k === 'fr' && it.wt === 'Bow' && (m.riv || /x2 for Bows/i.test(m.e || '')) ? 2 : 1);
         // Types physiques modifiés, dans l'ordre des emplacements : le Tau se combine au premier que l'arme possède
         if (PHYS.includes(k) && v && !(sum.phys ||= []).includes(k)) sum.phys.push(k);
       }
@@ -299,15 +299,40 @@
     if (p > 0) by.slash = (by.slash || 0) + base * t * p * DOT.slash;
     return { r: Object.values(by).reduce((a, v) => a + v, 0), by };
   }
+  // DPS contre une cible à 2700 d'armure (plafond du jeu), demande de l'utilisateur du 22/12/2026. Cumuls ESTIMÉS : statuts par seconde
+  // × part du type × durée, plafonnés (sinon 1 % de Viral vaudrait le bonus entier). Wiki, pages Armor, Viral, Corrosive, Heat, Slash :
+  // réduction = 90 % × √(armure / 2700) ; Viral +100 % puis +25 % par cumul (10, 6 s) ; Corrosif 26 % puis 6 % par cumul (8 s, 10 cumuls,
+  // jusqu'à 14 avec des fragments Émeraude : ui.corMax) ; Feu −50 % (6 s) ; le saignement ignore l'armure mais profite du Viral.
+  const COR_MAX = [[10, '10 (sans fragment)'], [12, '12 (1 Émeraude)'], [13, '13 (1 Émeraude Tauforgée)'], [14, '14 (2 Émeraudes)']];
+  const corMax = () => (COR_MAX.some(([n]) => n === +ui.corMax) ? +ui.corMax : 10);
+  // d : dégâts d'un coup ; hits : coups par seconde ; v : DPS direct ; st : statusRatio ; k : part des effets de statut (Surcharge d'État exclue)
+  function armorDps(d, sum, sc, hits, v, st, k = 1) {
+    const pos = Math.max(0, 1 + (sum.sdur || 0) / 100), cm = corMax();
+    const n = (e, t, max) => (d.total > 0 ? Math.min(max, sc * hits * (d.out[e] || 0) / d.total * t * pos) : 0);
+    const ramp = (x, first, next) => (x <= 1 ? x * first : first + (x - 1) * next);
+    const vir = n('viral', 6, 10), cor = n('corrosive', 8, cm), heat = n('heat', 6, 1);
+    const net = Math.max(0, 1 - ramp(cor, 0.26, 0.06)) * (1 - heat * 0.5);
+    const hp = 1 + ramp(vir, 1, 0.25), arm = 1 - 0.9 * Math.sqrt(net);
+    const dot = Object.entries(st.by).reduce((t, [e, x]) => t + x * (e === 'slash' ? 1 : arm), 0);
+    return { v: v * hp * (arm + dot * k), vir, cor, heat, net, cm };
+  }
+  // « Viral 7/10 · Corrosif 3/12 · Feu · armure restante 45 % »
+  const armorTxt = (a) => [a.vir > 0 && `Viral ${fnum(a.vir)}/10`, a.cor > 0 && `Corrosif ${fnum(a.cor)}/${a.cm}`, a.heat > 0 && `Feu actif ${Math.round(a.heat * 100)} % du temps`,
+    `armure restante ${Math.round(a.net * 100)} %`].filter(Boolean).join(' · ');
   // Nom français d'une attaque (données : nom anglais)
   const incDirect = (a) => /^Incarnon/i.test(a.n || '') && !/AoE|Radial|Explosion/i.test(a.n);
+  // Tirs d'une arme à charge : leur `fall` est aussi la baisse avec la distance
+  const SHOTS = [[/^(Base )?Uncharged\b.*Shot$/i, 'Tir non chargé'], [/^Partially Charged Shot$/i, 'Tir partiellement chargé'], [/^Quick Shot$/i, 'Tir rapide'],
+    [/^Perfect Shot$/i, 'Tir parfait'], [/^(Base )?Charged\b.*Shot$/i, 'Tir chargé'], [/^Incarnon Form Charged Shot$/i, 'Forme Incarnon']];
+  const shotName = (a) => SHOTS.find(([re]) => re.test(a.n || ''))?.[1];
   function attackTitle(a, first) {
     const n = a.n || '';
     if (first || /^(Normal Attack|Default|Normal)$/i.test(n)) return 'Dégâts';
+    if (shotName(a)) return shotName(a);
     // Tir direct de la Forme Incarnon : son `fall` est la baisse des dégâts avec la distance, pas une explosion
     let t = /Explosion|Radial|AoE/i.test(n) || (a.fall && !incDirect(a)) ? 'Attaque radiale' : /Throw/i.test(n) ? 'Lancer' : /Alt|Secondary/i.test(n) ? 'Tir secondaire' : n;
     t = t.replace(/Incarnon Form/i, 'Forme Incarnon');
-    if (/Charged/i.test(n)) t += ' chargé';
+    if (/\bCharged/i.test(n)) t += t === 'Attaque radiale' ? ' chargée' : ' chargé';
     if (/Recall/i.test(n)) t += ' (rappel)';
     return t;
   }
@@ -533,6 +558,18 @@
   // Explosion du tir principal (même cadence) : ses plombs et son chargeur comptent ; sinon tir secondaire, Forme Incarnon… sans rechargement
   const radialShared = (it, a) => { const m = mainAtk(it.bs.atk); return Math.abs(a.spd / m.spd - 1) < 0.05 && !/Alt|Incarnon|Throw|Reload|Air Burst|Headshot|Cluster/i.test(a.n); };
 
+  // Tirs par seconde d'une attaque (wiki Fire Rate) : 1 / (charge + 1 / cadence) ; arcs : 1 / (charge + rechargement) ; Lanka : 1 / charge.
+  // k, r : multiplicateurs de cadence et de rechargement. Charge au plus 10 fois plus longue. Sans charge : cadence de l'attaque.
+  const chOf = (it) => WF.EXTRA?.ch?.[it.n];
+  const isBowCycle = (it, a) => !!(chOf(it)?.b && !/Incarnon/i.test(a.n));
+  function shotRate(it, a, f0, k = 1, r = 1) {
+    const c = chOf(it), t = c?.t[a.n] || 0;
+    if (!t) return f0 * k;
+    const wait = isBowCycle(it, a) ? it.bs.rl / r : c.n ? 0 : f0 * k > 0 ? 1 / (f0 * k) : Infinity;
+    return 1 / (t / Math.max(0.1, k) + wait);
+  }
+
+  let noTips = false;
   // atk : nom d'une explosion visée ; sections.dps.rad = ses valeurs (mêmes clés que sections.dps)
   function computeStats(it, b, aim = false, atk = '') {
     const bs = it.bs;
@@ -592,6 +629,7 @@
     const scOf = (a) => a.sc * pc('sc') + (a.scF || 0);
     // Bulle de « Statut », comme en jeu : chance de chaque type = chance de statut × sa part dans les dégâts
     const scTip = (sc, d) => {
+      if (noTips) return '';
       const l = Object.entries(d.out).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
       if (!(sc > 0) || !l.length) return '';
       return tipBox('Chance par type de statut', 'Répartie selon la part de chaque type dans les dégâts, pour chaque projectile ou coup.', [
@@ -604,7 +642,7 @@
       ['Statut', a._o.sc * 100, scOf(a) * 100, '%', false, '', scTip(scOf(a), d)],
     ];
     const sections = [];
-    sections.dps = { main: 0, inc: 0, heavy: 0, status: 0 };   // valeurs de référence (gain des mods et arcanes, GOALS)
+    sections.dps = { main: 0, inc: 0, heavy: 0, status: 0, armor: 0 };   // valeurs de référence (gain des mods et arcanes, GOALS)
     sections.dps.el = md.out;   // types de dégâts de l'attaque principale (contrôle des éléments du build proposé, autoBuild)
     const melee = modCat(it) === 'melee' || modCat(it) === 'archmelee';
     const co = coSources(it, b);
@@ -612,15 +650,23 @@
     const coF = md.total ? coTotal(md, coOf(it, main), co, coN, sum) / md.total : 1; // facteur sur l'attaque principale
     // Effets de statut de l'attaque principale. Kohm : « Single Pellet » porte le statut de tous les plombs réunis, d'où bs.sc
     const pellet = main.n === 'Single Pellet';
-    const st0 = statusRatio(attackDamage(o.dmg, {}, [], null), {}, [], pellet ? bs.sc : o.sc, o.cc, bs.fr).r;
-    const st1 = statusRatio(md, sum, elems, pellet ? bs.sc * pc('sc') : scOf(main), ccOf(main), bs.fr * pc('fr'));
+    // Tirs (ou coups) par seconde de l'attaque principale, charge comprise : sans mod, avec les mods
+    const f0 = melee ? bs.fr : shotRate(it, main, bs.fr), f1 = melee ? bs.fr * pc('fr') : shotRate(it, main, bs.fr, pc('fr'), pc('rl'));
+    const d00 = attackDamage(o.dmg, {}, [], null), stB = statusRatio(d00, {}, [], pellet ? bs.sc : o.sc, o.cc, f0), st0 = stB.r;
+    const st1 = statusRatio(md, sum, elems, pellet ? bs.sc * pc('sc') : scOf(main), ccOf(main), f1);
     // Surcharge d'État : ajoutée aux dégâts directs seulement (prudent)
-    const statusRow = (d0, d1) => {
+    const statusRows = (d0, d1) => {
       sections.dps.status = d1 * (1 + st1.r / (coF || 1));
-      const all = Object.entries(st1.by).filter(([, v]) => v > 0).sort((a, c) => c[1] - a[1]).map(([k, v]) => `${ELEM_FR[k] || k} : <b>${Math.round(d1 * v / (coF || 1)).toLocaleString('fr-FR')}</b> par seconde`);
-      return ['DPS avec statuts', d0 * (1 + st0), sections.dps.status, 0, false, '', tipBox('DPS avec effets de statut',
+      const all = noTips ? [] : Object.entries(st1.by).filter(([, v]) => v > 0).sort((a, c) => c[1] - a[1]).map(([k, v]) => `${ELEM_FR[k] || k} : <b>${Math.round(d1 * v / (coF || 1)).toLocaleString('fr-FR')}</b> par seconde`);
+      const per = (v, dmg, cc, cd) => (dmg > 0 ? v / (dmg * (1 + cc * (cd - 1))) : 0);   // coups par seconde, rechargement compris
+      const a0 = armorDps(d00, {}, pellet ? bs.sc : o.sc, per(d0, base0, o.cc, o.cd), d0, stB);
+      const a1 = armorDps(md, sum, pellet ? bs.sc * pc('sc') : scOf(main), per(d1, md.total * coF, ccOf(main), cdOf(main)), d1, st1, 1 / (coF || 1));
+      sections.dps.armor = a1.v; sections.dps.arm = a1;
+      return [['DPS avec statuts', d0 * (1 + st0), sections.dps.status, 0, false, '', noTips ? '' : tipBox('DPS avec effets de statut',
         'Dégâts directs, plus les dégâts dans la durée des effets de statut (saignement, Feu, Poison, Électrique, Gaz, Explosif).',
-        [...all, 'Estimation : cible qui survit assez longtemps pour subir tous les effets.', 'Non comptés : Viral, Magnétique, Corrosif, armure de la cible et statuts garantis de l\'arme.'])];
+        [...all, 'Estimation : cible qui survit assez longtemps pour subir tous les effets.', 'Non comptés : Viral, Magnétique, Corrosif, armure de la cible et statuts garantis de l\'arme.'])],
+        ['DPS contre armure', a0.v, a1.v, 0, false, '', noTips ? '' : tipBox('DPS contre une cible à 2700 d\'armure', 'Dégâts directs et effets de statut, avec les cumuls que l\'arme peut maintenir seule.',
+          [`Estimation : ${armorTxt(a1)}.`, 'Viral : jusqu\'à +325 %. Corrosif et Feu retirent de l\'armure. Le saignement l\'ignore.', 'Suppose que la cible survit assez longtemps, sans boucliers. Magnétique non compté.'])]];
     };
 
     if (melee) {
@@ -634,7 +680,7 @@
         ...(bs.combo ? [['Durée du combo', bs.combo, bs.combo, 's']] : []),
         ...(bs.ft ? [['Enchaînement', bs.ft * 100, bs.ft * 100, '%']] : []),
         ['Dégâts par seconde', base0 * (1 + o.cc * (o.cd - 1)) * bs.fr, dps(md.total * coF, main, bs.fr * pc('fr')), 0],
-        statusRow(base0 * (1 + o.cc * (o.cd - 1)) * bs.fr, sections.dps.main),
+        ...statusRows(base0 * (1 + o.cc * (o.cd - 1)) * bs.fr, sections.dps.main),
       ] });
       if (bs.heavy) {
         // Glaives : l'attaque lourde est la détonation du lancer (chargé) ; le coup direct n'a pas ces bonus (wiki)
@@ -658,12 +704,14 @@
         ], dmg: boom ? dh : undefined });
       }
     } else {
-      const fr = bs.fr * pc('fr'), ms = (bs.ms || 1) * pc('ms');
+      const fr = f1, ch = chOf(it), ct = ch?.t[main.n] || 0, bow = !!ct && isBowCycle(it, main), ms = (bs.ms || 1) * pc('ms');
       const mag = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))), rl = bs.rl / pc('rl');
       const burst = (d, a, f, m) => d * m * (1 + ccOf(a) * (cdOf(a) - 1)) * f;
-      const b0 = base0 * (bs.ms || 1) * (1 + o.cc * (o.cd - 1)) * bs.fr;
+      const b0 = base0 * (bs.ms || 1) * (1 + o.cc * (o.cd - 1)) * f0;
       const b1 = burst(md.total * coF, main, fr, ms);
-      const rows = [['Cadence de tir', bs.fr, fr, 2], ['Multitir', bs.ms || 1, ms, 2]];
+      const rows = [['Cadence de tir', f0, fr, 2, false, '', ct && !noTips ? tipBox('Cadence du tir chargé', bow ? 'Arc : charge, puis rechargement à chaque tir.' : ch.n ? 'Temps de charge seul : pas de délai entre deux tirs.' : 'Temps de charge, puis délai entre deux tirs.',
+        [it.wt === 'Bow' ? 'Les bonus de cadence réduisent la charge et comptent double sur les arcs.' : 'Les bonus de cadence réduisent la charge.']) : ''],
+        ...(ct ? [['Temps de charge', ct, ct / Math.max(0.1, pc('fr')), 's', true]] : []), ['Multitir', bs.ms || 1, ms, 2]];
       if (bs.mag) rows.push(['Chargeur', bs.mag, mag, 0], ['Rechargement', bs.rl, rl, 's', true]);
       // Munitions max (réserve, chargeur non compris) : arrondi vers le bas (wiki Trick Mag / Ammo Drum) ; absentes des armes à batterie
       const am = WF.EXTRA?.am?.[it.n];
@@ -671,11 +719,12 @@
       rows.push(['Dégâts par seconde', b0, b1, 0]);
       sections.dps.main = b1;
       if (bs.mag && fr > 0) {
-        const sus = (bb, m0, f0, r0) => bb * (m0 / f0) / (m0 / f0 + r0);
+        // Arcs : le rechargement est déjà dans la cadence
+        const sus = (bb, m, f, r0) => (bow || (ct && ch.r) ? bb : bb * (m / f) / (m / f + r0));
         sections.dps.main = sus(b1, mag, fr, rl);
-        rows.push(['DPS avec rechargement', sus(b0, bs.mag, bs.fr, bs.rl), sus(b1, mag, fr, rl), 0]);
-        rows.push(statusRow(sus(b0, bs.mag, bs.fr, bs.rl), sections.dps.main));
-      } else rows.push(statusRow(b0, b1));
+        rows.push(['DPS avec rechargement', sus(b0, bs.mag, f0, bs.rl), sus(b1, mag, fr, rl), 0]);
+        rows.push(...statusRows(sus(b0, bs.mag, f0, bs.rl), sections.dps.main));
+      } else rows.push(...statusRows(b0, b1));
       sections.push({ title: 'Arme', rows });
     }
 
@@ -683,14 +732,18 @@
     if (ra) {
       const dr = attackDamage(ra.dmg, sum, elems, pg), c = coOf(it, ra), tot = coTotal(dr, c, co, coN, sum);
       let v = tot * (1 + ccOf(ra) * (cdOf(ra) - 1));   // dégâts moyens d'une explosion (mêlée : on s'arrête là)
-      const f = melee ? bs.fr : ra.spd * pc('fr');
+      const f = melee ? bs.fr : shotRate(it, ra, ra.spd, pc('fr'), pc('rl'));
+      let hits = melee ? bs.fr * pc('fr') : 0;
       if (!melee) {
         const own = radialShared(it, ra);
         v *= f * pc('ms') * (own ? bs.ms || 1 : WF.EXTRA?.inc?.[it.n]?.[ra.n] || 1);
-        if (own && bs.mag && f > 0) { const t = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))) / f; v *= t / (t + bs.rl / pc('rl')); }
+        const c1 = chOf(it), charged = c1?.t[ra.n] > 0;
+        if (own && bs.mag && f > 0 && !(charged && (c1.r || isBowCycle(it, ra)))) { const t = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))) / f; v *= t / (t + bs.rl / pc('rl')); }
+        const one = tot * (1 + ccOf(ra) * (cdOf(ra) - 1)); hits = one > 0 ? v / one : 0;
       }
       const st = statusRatio(dr, sum, elems, scOf(ra), ccOf(ra), f);
-      sections.dps.rad = { main: v, status: v * (1 + st.r * (tot ? dr.total / tot : 1)), inc: 0, heavy: 0, el: dr.out };
+      const ar = armorDps(dr, sum, scOf(ra), hits, v, st, tot ? dr.total / tot : 1);
+      sections.dps.rad = { main: v, status: v * (1 + st.r * (tot ? dr.total / tot : 1)), armor: ar.v, arm: ar, inc: 0, heavy: 0, el: dr.out };
     }
 
     // Une section par attaque (attaque normale, lancer, attaque radiale…), sans les doublons ni les frappes au sol
@@ -713,17 +766,17 @@
         let i0 = 0, i1 = 0, aoe = false;
         for (const x of atks.filter((y) => same.has(y.n))) {
           const dx = attackDamage(x.dmg, sum, elems, pg);
-          i0 += Object.values(x._o.dmg).reduce((p, v) => p + v, 0) * ms0(x) * (1 + x._o.cc * (x._o.cd - 1)) * x._o.spd;
-          i1 += coTotal(dx, coOf(it, x), co, coN, sum) * ms0(x) * pc('ms') * (1 + ccOf(x) * (cdOf(x) - 1)) * x.spd * pc('fr');
+          i0 += Object.values(x._o.dmg).reduce((p, v) => p + v, 0) * ms0(x) * (1 + x._o.cc * (x._o.cd - 1)) * shotRate(it, x, x._o.spd);
+          i1 += coTotal(dx, coOf(it, x), co, coN, sum) * ms0(x) * pc('ms') * (1 + ccOf(x) * (cdOf(x) - 1)) * shotRate(it, x, x.spd, pc('fr'), pc('rl'));
           if (x !== a) aoe = true;
         }
-        rows.unshift(['Cadence de tir', a._o.spd, a.spd * pc('fr'), 2], ['Multitir', ms0(a), ms0(a) * pc('ms'), 2],
+        rows.unshift(['Cadence de tir', shotRate(it, a, a._o.spd), shotRate(it, a, a.spd, pc('fr'), pc('rl')), 2], ['Multitir', ms0(a), ms0(a) * pc('ms'), 2],
           ['Dégâts par seconde', i0, i1, 0, false, '', tipBox('DPS de la Forme Incarnon', aoe ? 'Tir direct et explosion du même tir, additionnés.' : 'Tir direct.',
             ['Sans rechargement : compté tant qu\'il reste des charges Incarnon.', 'Critiques en moyenne, sans les dégâts des effets de statut.'])]);
         sections.dps.inc ||= i1;
       }
       // Rayon d'explosion : % (Tempête de Feu, Fulmination) puis mètres fixes (Retour rapide volatil +3)
-      const boom = a.fall && !incDirect(a);
+      const boom = a.fall && !incDirect(a) && (a === main || !shotName(a));
       if (boom) rows.push(['Portée', a.fall.e, a.fall.e * pc('radp') + (sum.radf || 0), 'm']);
       // Surcharge d'État : comportement de l'attaque, puis total avec les statuts choisis
       const c = coOf(it, a);
@@ -791,15 +844,21 @@
 
   // ---------- Gain d'un mod de la liste ou d'une arcane ----------
   // Objectif au choix (`ui.goal`, demande de l'utilisateur du 20/12/2026) : DPS (avec rechargement à distance), attaque lourde (dégâts moyens
-  // d'un coup) ou DPS avec effets de statut ; mêmes calculs que la colonne des stats. Le mod est posé là où un clic le mettrait ; sans
+  // d'un coup) ou DPS contre armure ; mêmes calculs que la colonne des stats. Le mod est posé là où un clic le mettrait ; sans
   // emplacement libre, à la place du mod qui donne le meilleur résultat. Effet conditionnel (⚡, en visant) : compté comme si la
   // condition était remplie, et signalé.
-  const GOALS = { dps: { l: 'DPS', k: 'main' }, heavy: { l: 'Attaque lourde', k: 'heavy' }, status: { l: 'DPS avec statuts', k: 'status' } };
+  // Tri du 22/12/2026 (choix de l'utilisateur) : « contre armure » par défaut ; « DPS avec statuts » n'est plus un objectif, seulement une ligne des stats.
+  const GOALS = { armor: { l: 'DPS contre armure', s: 'DPS armure', k: 'armor' }, dps: { l: 'DPS brut', k: 'main' }, heavy: { l: 'Attaque lourde', k: 'heavy' } };
   // Limites du calcul, visibles sous « Objectif » et dans la fenêtre des arcanes (demande de l'utilisateur)
-  const STATUS_NOTE = 'Estimation : suppose que la cible survit assez longtemps pour subir tous les effets. Non comptés : Viral, Magnétique, Corrosif et l\'armure de la cible.';
+  const ARMOR_NOTE = 'Estimation : cible à 2700 d\'armure, sans boucliers, qui survit assez longtemps. Cumuls de Viral et de Corrosif et retrait d\'armure du Feu : ce que l\'arme peut maintenir seule. Non comptés : Magnétique, pouvoirs et équipiers.';
+  const GOAL_NOTE = { armor: ARMOR_NOTE };
   const goalsOf = (it) => (!it || ['warframe', 'archwing'].includes(it.cat) ? [] : Object.keys(GOALS).filter((g) => g !== 'heavy' || it.bs?.heavy));
-  const goalOf = (it) => (goalsOf(it).includes(ui.goal) ? ui.goal : 'dps');
-  const dpsVal = (it, b, aim, atk) => { const d = computeStats(it, b, aim, atk)?.dps; return (atk ? d?.rad : d) || null; };
+  const goalOf = (it) => (goalsOf(it).includes(ui.goal) ? ui.goal : 'armor');
+  // noTips : bulles d'aide sautées pendant les recherches (des milliers de calculs, seules les valeurs servent)
+  const dpsVal = (it, b, aim, atk) => {
+    noTips = true;
+    try { const d = computeStats(it, b, aim, atk)?.dps; return (atk ? d?.rad : d) || null; } finally { noTips = false; }
+  };
   function dpsGains(it, b, list) {
     const out = new Map();
     if (!it || it.cat === 'warframe' || it.cat === 'archwing') return out;
@@ -851,7 +910,7 @@
     const tip = `${GOALS[g.goal].l} : ${n0(g.d0)} → ${n0(g.d1)}${g.pi != null ? `\nForme Incarnon : ${Math.abs(g.pi) < 0.05 ? 'inchangée' : pctTxt(g.pi)}` : ''}`
       + (g.rep ? `\nEn remplaçant ${g.rep.f} (aucun emplacement libre)` : '')
       + (g.cond ? `\nSous condition remplie${g.aim ? ' (en visant)' : ''}, cumuls au maximum` : '')
-      + (g.goal === 'status' ? '\nEstimation, effets de statut compris' : g.goal === 'heavy' ? '\nDégâts moyens d\'un coup, sans le multiplicateur de combo' : '\nSans les dégâts des effets de statut');
+      + (g.goal === 'armor' ? '\nEstimation : Viral, Corrosif, Feu et effets de statut compris' : g.goal === 'heavy' ? '\nDégâts moyens d\'un coup, sans le multiplicateur de combo' : '\nSans les dégâts des effets de statut');
     // Cadre en haut à gauche : gain, puis mod à remplacer (demande de l'utilisateur) ; en bas, dépassement de capacité (Forma : fitJobs)
     const foot = g.left < 0 ? `<div class="bd-foot"><span class="bd-nofit" data-fit="${esc(g.b && Object.values(g.b.mods).map((e) => e.id).join('|'))}" title="Dépasse la capacité de ${-g.left}">−${-g.left}</span></div>` : '';
     return `<span class="bd-dps ${Math.abs(g.p) < 0.05 ? '' : g.p > 0 ? 'up' : 'down'}" title="${esc(tip)}"><b>${Math.abs(g.p) < 0.05 ? '0 %' : pctTxt(g.p)}</b>${g.cond ? '<small>sous condition</small>' : ''}${g.rep ? `<span class="bd-rep">↔ ${esc(g.rep.f)}</span>` : ''}</span>${foot}`;
@@ -861,7 +920,8 @@
   // Les polarités d'origine peuvent changer de place (comme en jeu, Aura et Exilus compris, Posture à part) ; une polarité d'origine
   // inutile reste sur un emplacement (le sien ou un vide de préférence) sauf si une Forma la remplace. Pas d'Omni ; Forma Umbra seulement
   // si la configuration ne tient pas sans, ou si ce build en a déjà. À égalité : le plus de polarités restées à leur place.
-  function bestFormat(it, b) {
+  // noUmb : aucune Forma Umbra (build proposé, case décochée) ; les polarités Umbra d'origine servent toujours
+  function bestFormat(it, b, noUmb = false) {
     const slots = slotsOf(it), cap0 = it.cap * (b.potato === false ? 1 : 2);
     const modAt = (s) => { const e = b.mods[s.k], m = e && MOD.get(e.id); return m ? { s, m, r: e.r } : null; };
     const cost = (x, p) => drainOf(x.m, x.r, p, x.s.kind).v;
@@ -904,7 +964,7 @@
       for (const x of lack.sort((a, c) => (c.s.pol === 'universal') - (a.s.pol === 'universal'))) {
         const p = x.m.p;
         if (p !== 'umbra' && pool.includes('universal')) put(x, 'universal');
-        else { put(x, p); f++; if (p === 'umbra' && !umbraOk(it)) bad = true; }
+        else { put(x, p); f++; if (p === 'umbra' && (noUmb || !umbraOk(it))) bad = true; }
       }
       if (bad) continue;
       for (const x of wild) { const p = pool.includes(x.s.pol) ? x.s.pol : pool.find((q) => can(q, x.s)); if (p) put(x, p); else { f++; pol0[x.s.k] = 'madurai'; } }
@@ -1214,6 +1274,11 @@
   // Type d'arme faux dans @wfcd (classe du wiki) : décide des mods compatibles
   const WT_FIX = { 'Coda Bubonico': 'Shotgun', 'Mutalist Cernos': 'Bow' };
   for (const x of B.items) if (WT_FIX[x.n]) x.wt = WT_FIX[x.n];
+  // Armes à charge : le tir chargé passe en tête (attaque principale) (WF.EXTRA.ch, build-extra.js)
+  for (const x of B.items) {
+    const c = WF.EXTRA?.ch?.[x.n], i = c?.m ? (x.bs?.atk || []).findIndex((a) => a.n === c.m) : -1;
+    if (i > 0) x.bs.atk.unshift(...x.bs.atk.splice(i, 1));
+  }
   const ITEM = new Map(B.items.map((x) => { x.q = norm(`${x.n} ${x.f}`); return [x.u, x]; }));
 
   // ---------- Mods Riven (saisis à la main) ----------
@@ -1416,7 +1481,7 @@
       const tip = `${name || 'Build ' + (j + 1)}${filled ? '' : ' (vide)'}\n${j === st.cur ? 'Clic : renommer' : 'Clic : afficher ce build'}\nGlisser sur un autre : échanger`;
       return `<button class="bd-bslot ${j === st.cur ? 'active' : ''} ${filled ? 'filled' : ''}" data-bslot="${j}" draggable="true" title="${esc(tip)}">${esc(name || String(j + 1))}</button>`;
     }).join('')}${goalsOf(it).length ? '<button class="bd-bslot bd-bcopy bd-bauto" data-bauto title="Proposer un build : les mods choisis par le calcul selon un objectif et des éléments">✦</button>' : ''}${filledSlots(it).length > 1 ? `<button class="bd-bslot bd-bcopy" data-bcmp title="Comparer deux builds côte à côte">⇄</button>` : ''}${builds()[it.u] ? `<button class="bd-bslot bd-bcopy" data-bcopy title="Copier le build affiché vers un autre emplacement">⧉</button>` : ''}${nbOf(it) < MAX_BUILDS ? '<button class="bd-bslot bd-bcopy bd-badd" data-badd title="Ajouter un build"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>' : ''}${
-      nbOf(it) > NB_BUILDS ? `<button class="bd-bslot bd-bcopy bd-bdel" data-bdel title="Supprimer le build affiché (« ${esc(buildLabel(st, st.cur))} »)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>` : ''}</div>`;
+      nbOf(it) > NB_BUILDS ? `<button class="bd-bslot bd-bcopy bd-bdel" data-bdel title="Supprimer le build affiché (« ${esc(buildLabel(st, st.cur))} »)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>` : ''}${builds()[it.u] ? '<button class="bd-bslot bd-bshare" data-bshare title="Copier le code du build affiché, à envoyer à un ami (Riven compris)">Partager</button>' : ''}</div>`;
   }
   const buildLabel = (st, j) => st.names[j] || 'Build ' + (j + 1);
 
@@ -1556,9 +1621,26 @@
     const pg = pgOf(it, getBuild(it)), dmg = (a || mainAtk(it.bs?.atk || []))?.dmg || it.bs?.dmg || {};
     return req.every((k) => (k === 'tau' || dmg[k] > 0 || pg?.k === k) && B.mods.some((m) => !m.riv && fxHas(m, k) && anyFit(it, m) && !condAimOnly(m)));
   }
+  // Contre armure, éléments libres : Viral et Corrosif demandent deux mods, que l'ajout un par un peut manquer. On part donc aussi de chaque
+  // mélange utile, puis le meilleur est repris sans contrainte d'éléments.
   function autoBuild(it, o = {}) {
+    const r = autoBuild0(it, o);
+    // Un mod Umbra (surtout au coût plein, sans Forma Umbra) bloque souvent un emplacement : essayé aussi sans ces mods, le meilleur est gardé
+    if (o.noUm || !Object.values(r.b.mods).some((e) => MOD.get(e.id)?.p === 'umbra')) return r;
+    const x = autoBuild0(it, { ...o, noUm: true }), evals = r.evals + x.evals;
+    return { ...(x.v > r.v && x.elK === r.elK ? x : r), evals };
+  }
+  function autoBuild0(it, o = {}) {
+    const best = autoBuild1(it, o);
+    if (best.goal !== 'armor' || best.elK !== 'free') return best;
+    let top = best, evals = best.evals;
+    for (const el of ['viral', 'viral-heat', 'corrosive', 'corrosive-heat']) { const x = autoBuild1(it, { ...o, el }); evals += x.evals; if (x.v > top.v) top = x; }
+    if (top !== best) { const x = autoBuild1(it, { ...o, seed: top.b.mods }); evals += x.evals; top = x.v >= top.v ? x : { ...top, elK: 'free' }; }
+    return { ...top, evals };
+  }
+  function autoBuild1(it, o = {}) {
     const ra = radialsOf(it).find((x) => x.n === o.atk), atk = ra ? ra.n : '';   // explosion visée (sinon attaque principale)
-    const goal = goalsOf(it).includes(o.goal) && !(atk && o.goal === 'heavy') ? o.goal : 'dps', gk = GOALS[goal].k, maxF = o.forma ?? 6, elK = autoElOk(it, o.el, ra) ? o.el : 'free', el = AUTO_EL[elK];
+    const goal = goalsOf(it).includes(o.goal) && !(atk && o.goal === 'heavy') ? o.goal : 'armor', gk = GOALS[goal].k, maxF = o.forma ?? 6, elK = autoElOk(it, o.el, ra) ? o.el : 'free', el = AUTO_EL[elK];
     const src = getBuild(it), slots = slotsOf(it);
     const stance = slots.find((s) => s.kind === 'stance');
     const base = { ...JSON.parse(JSON.stringify(src)), mods: {}, pol: {} };
@@ -1578,7 +1660,7 @@
     const okEnd = el.ok && new Set([...el.ok, ...innate]);
     const okMod = el.ok && new Set(el.ok.flatMap((k) => COMPOSE[k] || [k]));
     const elOf = (m) => (m.fx || []).map(([k]) => k).filter((k) => ELEM_FR[k] && !PHYS.includes(k));
-    const cands = B.mods.filter((m) => !m.riv && anyFit(it, m) && !condAimOnly(m) && (o.cond !== false || !COND[m.n])
+    const cands = B.mods.filter((m) => !m.riv && !(o.noUm && m.p === 'umbra') && anyFit(it, m) && !condAimOnly(m) && (o.cond !== false || !COND[m.n])
       && (m.fx?.length || COND[m.n] || heavyFx(m).length || /Damage per Status Type/i.test(m.e || ''))
       && free.some((s) => fits(it, m, s)) && (!okMod || elOf(m).every((k) => okMod.has(k))));
     const entry = (m) => ({ id: m.u, r: m.rr ?? m.m, ...(COND[m.n] ? { on: true } : {}) });
@@ -1602,7 +1684,7 @@
       for (const x of list) {
         const j = pool.indexOf(x.p), u = x.p !== 'umbra' ? pool.indexOf('universal') : -1;
         if (x.p === 'universal' || j >= 0 || u >= 0) { if (x.p !== 'universal') pool.splice(j >= 0 ? j : u, 1); used += x.full - x.save; }
-        else if (f > 0 && x.p && (x.p !== 'umbra' || umbraOk(it))) { f--; used += x.full - x.save; }   // Forma Umbra : voir umbraOk
+        else if (f > 0 && x.p && (x.p !== 'umbra' || (o.umb !== false && umbraOk(it)))) { f--; used += x.full - x.save; }   // Forma Umbra : voir umbraOk
         else used += x.full;
       }
       return cap0 - used;
@@ -1615,7 +1697,7 @@
       if (!elOf(m).some((k) => PRIMARY_EL.includes(k))) return [(m.x && ok.find((s) => s.kind === 'exilus')) || ok.find((s) => s.kind !== 'exilus') || ok[0]];
       return ok;
     };
-    let b = base, cur = val(b), evals = 0;
+    let b = o.seed ? { ...base, mods: { ...o.seed } } : base, cur = val(b), evals = 0;
     // Éléments composés voulus (Viral = Froid + Poison…) : leurs deux mods se posent ensemble (un seul ne serait pas permis).
     // Pour chaque élément de base : les 3 mods qui rapportent le plus seuls (éléments non contrôlés pour ce classement)
     const pairs = [];
@@ -1721,7 +1803,7 @@
     if (b === b00) break;
     }
     // 3) Polarités réelles (bestFormat) ; si ça ne tient pas en « maxF » Forma : retrait du mod le moins utile
-    let fmt = bestFormat(it, b);
+    let fmt = bestFormat(it, b, o.umb === false);
     while ((!fmt.ok || fmt.f > maxF) && Object.keys(b.mods).some((k) => k !== stance?.k)) {
       let drop = null;
       for (const s of free) {
@@ -1730,16 +1812,16 @@
         const v = val({ ...b, mods: rest }); evals++;
         if (!drop || v > drop.v) drop = { v, mods: rest };
       }
-      b = { ...b, mods: drop.mods }; cur = drop.v; fmt = bestFormat(it, b);
+      b = { ...b, mods: drop.mods }; cur = drop.v; fmt = bestFormat(it, b, o.umb === false);
     }
     b = { ...b, pol: fmt.pol };
-    return { b, v: cur, goal, gk, atk, elK, forma: fmt.f, left: fmt.left, umbra: fmt.umbra, evals, el: dpsVal(it, b, false, atk)?.el || {},
+    return { b, v: cur, goal, gk, atk, elK, forma: fmt.f, left: fmt.left, umbra: fmt.umbra, evals, el: dpsVal(it, b, false, atk)?.el || {}, arm: goal === 'armor' ? dpsVal(it, b, false, atk)?.arm : null,
       stance: addedStance && { m: addedStance, cap: -drainOf(addedStance, addedStance.m, stance.pol, 'stance').v } };
   }
   // Fenêtre « Proposer un build » : réglages, aperçu recalculé à chaque changement, ajout dans un emplacement vide (jamais d'écrasement)
   let auto = null;   // { goal, el, forma, cond, r }
-  const AUTO_GOAL_L = { dps: 'DPS sans les statuts', status: 'DPS avec statuts', heavy: 'Attaque lourde' };
-  const AUTO_GOAL_RAD = { dps: 'Explosion sans les statuts', status: 'Explosion avec statuts' };   // attaque radiale visée
+  const AUTO_GOAL_L = Object.fromEntries(Object.entries(GOALS).map(([k, g]) => [k, g.l]));
+  const AUTO_GOAL_RAD = { armor: 'Explosion contre armure', dps: 'Explosion, DPS brut' };   // attaque radiale visée
   const freeBuildSlot = (it) => Array.from({ length: nbOf(it) }, (_, j) => j).find((j) => !buildAt(it, j));
   function autoHtml(it) {
     const r = auto.r, st = slotState(it), cur = builds()[it.u];
@@ -1752,7 +1834,7 @@
     const rads = radialsOf(it), melee = ['melee', 'archmelee'].includes(modCat(it));
     const radL = (a) => `Attaque radiale : ${n0(Object.values(a.dmg).reduce((s, v) => s + v, 0))} de base${rads.length > 1 ? ` (${a.n.replace(/Incarnon Form/i, 'Forme Incarnon')})` : ''}`;
     const ra = r.atk && rads.find((a) => a.n === r.atk);
-    const goalL = !ra ? GOALS[r.goal].l : (melee ? 'Dégâts moyens d\'une explosion' : 'DPS de l\'explosion') + (r.goal === 'status' ? ' avec statuts' : '');
+    const goalL = !ra ? GOALS[r.goal].l : (melee ? 'Dégâts moyens d\'une explosion' : 'DPS de l\'explosion') + (r.goal === 'armor' ? ' contre armure (2700)' : '');
     const sel = (k, list) => `<select class="rep-input" data-auto="${k}">${list.map(([v, l]) => `<option value="${v}" ${String(auto[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     const rows = slotsOf(it).filter((s) => s.kind === 'normal' || s.kind === 'exilus').map((s) => {
       const e = r.b.mods[s.k], m = e && MOD.get(e.id);
@@ -1769,19 +1851,22 @@
       <div class="bd-prop-opts">
         ${rads.length ? `<label>Attaque ${sel('atk', [['', 'Tir principal'], ...rads.map((a) => [a.n, radL(a)])].map((x) => (melee && !x[0] ? ['', 'Attaque principale'] : x)))}</label>` : ''}
         <label>Objectif ${sel('goal', goalsOf(it).filter((g) => !(ra && g === 'heavy')).map((g) => [g, (ra ? AUTO_GOAL_RAD : AUTO_GOAL_L)[g]]))}</label>
+        ${r.goal === 'armor' ? `<label title="Cumuls de Corrosif possibles : 10, +2 par fragment Émeraude, +3 par Émeraude Tauforgée">Corrosif max ${sel('cor', COR_MAX)}</label>` : ''}
         <label>Éléments ${sel('el', Object.entries(AUTO_EL).filter(([k]) => autoElOk(it, k, ra)).map(([k, x]) => [k, x.l]))}</label>
         <label>Forma au plus ${sel('forma', Array.from({ length: 11 }, (_, i) => [i, String(i)]))}</label>
         <label class="bd-cmp-diff"><input type="checkbox" data-auto="cond" ${auto.cond ? 'checked' : ''}> Mods sous condition (Galvanisés, sur élimination…)</label>
+        ${umbraOk(it) ? `<label class="bd-cmp-diff" title="Décoché : aucune Forma Umbra. Un mod Umbra peut rester proposé, à son coût plein."><input type="checkbox" data-auto="umb" ${auto.umb ? 'checked' : ''}> Autoriser les Forma Umbra</label>` : ''}
       </div>
       <div class="bd-cmp-scroll">${nb ? `<table class="bd-cmp-t bd-prop-t"><tbody>${rows}</tbody></table>
         <div class="bd-prop-sum">
           <span>${goalL} : <b>${n0(r.v)}</b>${v0 ? ` <span class="${r.v >= v0 ? 'up' : 'down'}">(${pctTxt((r.v / v0 - 1) * 100)} par rapport à « ${esc(buildLabel(st, st.cur))} »${auto.cond ? ', effets sous condition comptés pareil' : ''})</span>` : ''}</span>
           <span>Forma : <b>${r.forma}</b>${r.umbra ? ` (dont ${r.umbra} Umbra)` : ''} · capacité restante <b>${r.left}</b></span>
           <span>Éléments : ${els}</span>
+          ${r.arm ? `<span>Cumuls estimés : ${armorTxt(r.arm)}</span>` : ''}
           ${r.stance ? `<span class="muted">Posture ajoutée pour la capacité : ${esc(r.stance.m.f)} (+${r.stance.cap}), à changer selon ton goût.</span>` : ''}</div>`
         : '<p class="muted">Le calcul ne trouve aucun mod utile pour cet objectif (dégâts de cette arme non calculés).</p>'}</div>
       <p class="muted small bd-cmp-note">Mods choisis par le calcul de la colonne des stats, au rang maximum. Pas de Riven ; arcanes, posture, fragments et réglages repris du build affiché.
-        Viral, Magnétique, Corrosif, Tau (et Bind, Marrow, Rend) et l'armure des ennemis ne sont pas comptés : imposer un de ces éléments peut baisser le chiffre, alors qu'il reste utile en jeu.${ra ? `<br>Explosion : seuls ses dégâts comptent, sur une cible au centre${melee || radialShared(it, ra) ? '' : ', sans le rechargement'}. Le rayon et le nombre d'ennemis touchés ne sont pas comptés, donc les mods de rayon ne sont pas proposés.` : ''}</p>
+        ${r.goal === 'armor' ? `${ARMOR_NOTE} Tau, Bind, Marrow et Rend non plus.` : 'Viral, Magnétique, Corrosif, Tau (et Bind, Marrow, Rend) et l\'armure des ennemis ne sont pas comptés : imposer un de ces éléments peut baisser le chiffre, alors qu\'il reste utile en jeu.'}${ra ? `<br>Explosion : seuls ses dégâts comptent, sur une cible au centre${melee || radialShared(it, ra) ? '' : ', sans le rechargement'}. Le rayon et le nombre d'ennemis touchés ne sont pas comptés, donc les mods de rayon ne sont pas proposés.` : ''}</p>
       <div class="bd-prop-btns"><button class="btn ghost" data-auto-close>Annuler</button>
         <button class="btn" data-auto-add ${canAdd ? '' : 'disabled'}>${j != null ? `Ajouter dans « ${esc(buildLabel(st, j))} »` : 'Ajouter dans un nouveau build'}</button></div></div>`;
   }
@@ -1793,13 +1878,15 @@
   }
   function openAuto() {
     const it = current(); if (!it || !goalsOf(it).length) return;
-    auto = { goal: goalOf(it), atk: '', el: auto?.el || 'free', forma: auto?.forma ?? 6, cond: auto?.cond ?? true };
+    auto = { goal: goalOf(it), cor: corMax(), atk: '', el: auto?.el || 'free', forma: auto?.forma ?? 6, cond: auto?.cond ?? true, umb: ui.autoUmb === true };   // Forma Umbra rares : décochées au départ, choix gardé
     closePop();
     const back = document.createElement('div'); back.className = 'bd-cmp-back bd-prop-back';
     back.addEventListener('mousedown', (e) => { if (e.target === back) closeAuto(); });
     back.addEventListener('change', (e) => {
       const k = e.target.dataset.auto; if (!k) return;
-      auto[k] = k === 'cond' ? e.target.checked : k === 'forma' ? +e.target.value : e.target.value;
+      auto[k] = k === 'cond' || k === 'umb' ? e.target.checked : k === 'forma' || k === 'cor' ? +e.target.value : e.target.value;
+      if (k === 'umb') { ui.autoUmb = auto.umb; saveUi(); }
+      if (k === 'cor') { ui.corMax = auto.cor; saveUi(); renderMain(); renderMods(); }
       autoRun(current());
     });
     back.addEventListener('click', (e) => {
@@ -1819,7 +1906,7 @@
     if (j == null) j = addBuild(it);
     if (j == null) return;
     const st = editSlots(it), b = JSON.parse(JSON.stringify(auto.r.b));
-    const name = (auto.r.atk ? 'Rad. ' : 'Auto ') + (auto.el !== 'free' ? AUTO_EL[auto.el].l.replace(/ \(.*/, '') : GOALS[auto.r.goal].l);
+    const name = (auto.r.atk ? 'Rad. ' : 'Auto ') + (auto.el !== 'free' ? AUTO_EL[auto.el].l.replace(/ \(.*/, '') : GOALS[auto.r.goal].l.replace(/ \(.*/, ''));
     if (j === st.cur) builds()[it.u] = b; else st.saved[j] = b;
     st.names[j] = name.slice(0, 24);
     switchBuild(it, j);
@@ -2030,6 +2117,7 @@
   // ---------- Affichage ----------
   function renderCats() {
     $('#bd-cats').innerHTML = CATS.map(([k, l]) => `<button class="bd-cat ${ui.cat === k ? 'active' : ''}" data-cat="${k}">${l}</button>`).join('');
+    if (WF.builderApi?.codeBox) $('#bd-cats').append(WF.builderApi.codeBox);   // champ « Code d'un build » (presets.js)
   }
 
   const favs = () => (S.state.builderFavs ||= {});
@@ -2549,8 +2637,10 @@
           ${dpsSortOk(it) ? `<option value="dps" ${ui.sort === 'dps' ? 'selected' : ''}>Gain</option>` : ''}
         </select></label>
       ${goalsOf(it).length ? `<label class="bd-f-row" title="Ce que mesurent les pourcentages des mods et des arcanes">Objectif
-        <select id="bd-goal" class="rep-input">${goalsOf(it).map((g) => `<option value="${g}" ${goalOf(it) === g ? 'selected' : ''}>${GOALS[g].l}</option>`).join('')}</select></label>
-      <p class="bd-goal-note" ${goalOf(it) === 'status' ? '' : 'hidden'}>${STATUS_NOTE}</p>` : ''}
+        <select id="bd-goal" class="rep-input">${goalsOf(it).map((g) => `<option value="${g}" ${goalOf(it) === g ? 'selected' : ''}>${GOALS[g].s || GOALS[g].l}</option>`).join('')}</select></label>
+      <label class="bd-f-row" id="bd-cor-row" ${goalOf(it) === 'armor' ? '' : 'hidden'} title="Cumuls de Corrosif possibles : 10, +2 par fragment Émeraude, +3 par Émeraude Tauforgée">Corrosif max
+        <select id="bd-cor" class="rep-input">${COR_MAX.map(([n, l]) => `<option value="${n}" ${corMax() === n ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <p class="bd-goal-note" ${GOAL_NOTE[goalOf(it)] ? '' : 'hidden'}>${GOAL_NOTE[goalOf(it)] || ''}</p>` : ''}
       ${(() => {
         // Ensembles qui ont au moins un mod pour cet équipement : choix = liste des mods de l'ensemble
         if (!it) return '';
@@ -2777,7 +2867,7 @@
   function openArc(anchor, idx) {
     openPop(anchor, `<div class="bd-pop-head"><input class="bd-search" id="bd-arc-search" type="search" placeholder="Rechercher une arcane (FR / EN, effet)">
         ${getBuild(current()).arc[idx] ? '<button class="btn ghost" data-pick-arc="-1">Retirer</button>' : ''}</div>
-      ${goalsOf(current()).length ? `<p class="muted small bd-arc-note">% : ${GOALS[goalOf(current())].l}, par rapport au build sans arcane, effets déclenchés au maximum. Sans % : effet non calculé.${goalOf(current()) === 'status' ? ` ${STATUS_NOTE}` : ''}</p>` : ''}
+      ${goalsOf(current()).length ? `<p class="muted small bd-arc-note">% : ${GOALS[goalOf(current())].l}, par rapport au build sans arcane, effets déclenchés au maximum. Sans % : effet non calculé.${GOAL_NOTE[goalOf(current())] ? ` ${GOAL_NOTE[goalOf(current())]}` : ''}</p>` : ''}
       <div class="bd-pop-grid arcs" id="bd-arc-grid">${arcList('', idx)}</div>`, { type: 'arc', idx });
   }
   // Pouvoirs Helminth : un seul pouvoir transmis par configuration (comme en jeu), jamais un pouvoir de la Warframe elle-même
@@ -3589,7 +3679,8 @@
   });
   tab.addEventListener('change', (e) => {
     if (e.target.id === 'bd-sort') { ui.sort = e.target.value; saveUi(); renderMods(); }
-    if (e.target.id === 'bd-goal') { ui.goal = e.target.value; saveUi(); $('.bd-goal-note').hidden = ui.goal !== 'status'; renderMods(); }
+    if (e.target.id === 'bd-goal') { ui.goal = e.target.value; saveUi(); $('.bd-goal-note').hidden = !GOAL_NOTE[ui.goal]; $('.bd-goal-note').textContent = GOAL_NOTE[ui.goal] || ''; $('#bd-cor-row').hidden = ui.goal !== 'armor'; renderMods(); }
+    if (e.target.id === 'bd-cor') { ui.corMax = +e.target.value; saveUi(); renderMain(); renderMods(); }
     // Ensemble choisi : toute la liste de l'ensemble (filtres de polarité / type remis à « Toutes »)
     if (e.target.id === 'bd-setf') { ui.setf = e.target.value; if (ui.setf) { ui.polf = ''; ui.kindf = ''; } augPick = null; saveUi(); renderFilters(); renderMods(); }
     else if (e.target.id === 'bd-potato') { const it = current(); editBuild(it).potato = e.target.checked; commit(it); }
@@ -3884,6 +3975,7 @@
   // Accès pour l'onglet Preset (presets.js)
   WF.builderApi = { S, B, AB, INC, ITEM, MOD, ARC, CATS, POL, PG_EL, COND, SHARD, SETS, P, img, polSvg, pips, FORMA, nbOf, addBuild, MAX_BUILDS, fnum, shardText, shardBonus, shardAt, colorOf,
     radialsOf, radialShared, slotsOf, fits, conflictSlot, umbraOk, modIssues, polBad, legalize, autoBuild, AUTO_EL, autoElOk, arcaneSlots, arcTip, modText, setMult, setCounts, condAimOnly, capacity, formaSlots, drainOf, polOf, computeStats, builds, slotState, editSlots, buildLabel,
-    rivFam, rivId, rivLib, editLib, rivStat, rivType, rivenMod, syncRiven, abIcon, openPop, closePop, pop, tab, refreshAll: () => { target = null; render(); } };
+    rivFam, rivId, rivLib, editLib, rivStat, rivType, rivenMod, syncRiven, abIcon, openPop, closePop, pop, tab, current, refreshAll: () => { target = null; render(); },
+    show: (it, j) => { closePop(); if (ui.cat !== it.cat) { ui.cat = it.cat; itemQ = ''; modQ = ''; } ui.sel[it.cat] = it.u; target = null; augPick = null; switchBuild(it, j); saveUi(); S.save(); render(); } };
 
 })();

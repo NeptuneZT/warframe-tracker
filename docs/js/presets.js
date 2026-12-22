@@ -41,7 +41,7 @@
       }
     }
   }
-  const partsOf = (p) => [p.parts.warframe, ...(p.parts.exalted || []), p.parts.primary, p.parts.secondary, p.parts.melee].filter(Boolean);
+  const partsOf = (p) => [p.parts.warframe, ...(p.parts.exalted || []), p.parts.primary, p.parts.secondary, p.parts.melee, ...(p.other || [])].filter(Boolean);   // other : partage d'un seul build (Archwing, Arch-gun, Arch-mêlée), jamais enregistré
   const buildAt = (it, j) => { const st = A.slotState(it); return j === st.cur ? A.builds()[it.u] : st.saved[j]; };
   const hasContent = (b) => !!b && (Object.keys(b.mods || {}).length || (b.arc || []).some(Boolean) || (b.sh || []).some(Boolean) || Object.keys(b.pol || {}).length);
 
@@ -218,7 +218,8 @@
     for (const x of parts) wPart(w, p, x);
     return PREFIX + w.end();
   }
-  async function decode(code) {
+  // any : tout type d'équipement accepté (champ « code » du configurateur) ; sinon seulement ceux d'un preset
+  async function decode(code, any = false) {
     const m = /WFP1-([A-Za-z0-9+-]+)/.exec(String(code).replace(/\s+/g, ''));
     if (!m) throw new Error('code');
     const r = reader(m[1].slice(0, MAXCODE));
@@ -227,9 +228,10 @@
     let lost = 0;
     for (let n = r.u(4); n > 0; n--) {
       const x = rPart(r, o.riv), cat = ITEM.get(x.u)?.cat;
-      if (cat === 'exalted') o.parts.exalted.push(x); else if (PARTS.some((y) => y[0] === cat) && !o.parts[cat]) o.parts[cat] = x; else lost++;
+      if (cat === 'exalted') o.parts.exalted.push(x); else if (PARTS.some((y) => y[0] === cat) && !o.parts[cat]) o.parts[cat] = x; else if (any && cat) (o.other ||= []).push(x); else lost++;
     }
     r.end();
+    if (any && !o.parts.warframe) { o.other = [...o.parts.exalted, ...(o.other || [])]; o.parts.exalted = []; }   // arme exaltée partagée seule
     const c = cleanPreset(o);
     c.skipped += lost;
     return c;
@@ -240,7 +242,7 @@
   const int = (v, a, b, d) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d);
   function cleanPreset(o) {
     let skipped = 0, illegal = 0;
-    const p = { id: uid(), name: txt(o?.name, 60) || 'Preset importé', note: txt(o?.note, 600), at: Date.now(), parts: { exalted: [] }, riv: {} };
+    const p = { id: uid(), name: txt(o?.name, 60), note: txt(o?.note, 600), at: Date.now(), parts: { exalted: [] }, riv: {} };
     const src = o?.parts || {};
     const cleanPart = (x, cat) => {
       const it = x && typeof x.u === 'string' && ITEM.get(x.u);
@@ -293,7 +295,10 @@
       if (!ex.includes(x?.u) || p.parts.exalted.some((y) => y.u === x.u)) { skipped++; continue; }
       const y = cleanPart(x, 'exalted'); if (y) p.parts.exalted.push(y);
     }
+    for (const x of o?.other || []) { const y = cleanPart(x, ITEM.get(x.u)?.cat); if (y) (p.other ||= []).push(y); }
     if (!partsOf(p).length) throw new Error('vide');
+    // Code d'un seul build (sans nom de preset) : nom du build, sinon de l'équipement
+    if (!p.name) { const l = partsOf(p); p.name = l.length === 1 ? l[0].l || ITEM.get(l[0].u).f : 'Preset importé'; }
     return { p, skipped, illegal };
   }
 
@@ -315,7 +320,8 @@
     if (j === st.cur) A.builds()[it.u] = b; else st.saved[j] = b;
     st.names[j] = (part.l || p.name).slice(0, 24);
   }
-  const freeSlot = (it) => Array.from({ length: A.nbOf(it) }, (_, j) => j).find((j) => !hasContent(buildAt(it, j)));
+  // Libre = rien du tout : ni nom, ni bonus élémentaire Kuva / Tenet / Coda saisi
+  const freeSlot = (it) => Array.from({ length: A.nbOf(it) }, (_, j) => j).find((j) => { const b = buildAt(it, j); return !hasContent(b) && !b?.pg && !b?.hel && !A.slotState(it).names[j]; });
   async function installAll(p) {
     const full = [], ok = [];
     for (const part of partsOf(p)) {
@@ -362,13 +368,68 @@
     const code = await textBox({ title: 'Importer un preset', msg: 'Colle le code reçu. Il s\'ajoute à tes presets, tes builds ne sont pas modifiés.', ok: 'Importer' });
     if (!code || !code.trim()) return;
     let r;
-    try { r = await decode(code); } catch (e) { return WF.dialog.alert('Ce code n\'est pas un preset lisible. Vérifie qu\'il a été copié en entier (il commence par WFP1-).', { title: 'Importer un preset', error: true }); }
+    try { r = await decode(code); } catch (e) {
+      const one = await decode(code, true).catch(() => null);   // code d'un seul build qu'un preset ne peut pas contenir
+      if (one) return WF.dialog.alert(`Ce code contient un seul build (${ITEM.get(partsOf(one.p)[0].u).f}) : colle-le dans Configurations, champ « Code d'un build ».`, { title: 'Importer un preset' });
+      return WF.dialog.alert('Ce code n\'est pas un preset lisible. Vérifie qu\'il a été copié en entier (il commence par WFP1-).', { title: 'Importer un preset', error: true });
+    }
     all()[r.p.id] = r.p; cur = r.p.id; save();
-    const s = (n) => (n > 1 ? 's' : '');
-    const msg = [r.skipped && `${r.skipped} élément${s(r.skipped)} inconnu${s(r.skipped)} de cette version ${r.skipped > 1 ? 'ont été ignorés' : 'a été ignoré'} (version différente ?).`,
-      r.illegal && `${r.illegal} mod${s(r.illegal)} ou polarité${s(r.illegal)} impossible${s(r.illegal)} en jeu (emplacement, mods incompatibles, Forma Umbra), non repris.`].filter(Boolean);
+    const msg = lossMsg(r);
     if (msg.length) WF.dialog.alert('Preset importé, mais :\n' + msg.join('\n'), { title: 'Importer un preset' });
   }
+  function lossMsg(r) {
+    const s = (n) => (n > 1 ? 's' : '');
+    return [r.skipped && `${r.skipped} élément${s(r.skipped)} inconnu${s(r.skipped)} de cette version ${r.skipped > 1 ? 'ont été ignorés' : 'a été ignoré'} (version différente ?).`,
+      r.illegal && `${r.illegal} mod${s(r.illegal)} ou polarité${s(r.illegal)} impossible${s(r.illegal)} en jeu (emplacement, mods incompatibles, Forma Umbra), non repris.`].filter(Boolean);
+  }
+
+  // ---------- Partage d'un seul build, depuis le configurateur ----------
+  // Même code qu'un preset, avec une seule partie et sans nom : lisible aussi par Preset → Importer (sauf Archwing et ses armes).
+  async function shareBuild(it, btn) {
+    const p = { name: '', note: '', parts: { exalted: [] }, riv: {} };
+    p.other = [snap(p, it, A.slotState(it).cur)];
+    const code = await encode(p);
+    try {
+      await navigator.clipboard.writeText(code);
+      const t = btn.textContent; btn.textContent = 'Code copié ✓'; btn.classList.add('done');
+      setTimeout(() => { btn.textContent = t; btn.classList.remove('done'); }, 2000);
+    } catch (e) {   // presse-papiers refusé (page web intégrée) : code à copier à la main
+      textBox({ title: `Partager « ${it.f} »`, readonly: true, value: code, ok: 'Copier le code', msg: 'Envoie ce code : il se colle dans le champ « Code d\'un build » du configurateur, dans l\'appli ou sur la page web.' });
+    }
+  }
+  // Ajout dans un emplacement vide (sinon un de plus), jamais d'écrasement ; puis affichage. Code d'un preset : tous ses builds.
+  async function addFromCode(code) {
+    const title = 'Ajouter un build';
+    let r;
+    try { r = await decode(code, true); } catch (e) { WF.dialog.alert('Ce code n\'est pas lisible. Vérifie qu\'il a été copié en entier (il commence par WFP1-).', { title, error: true }); return false; }
+    const parts = partsOf(r.p), full = [], ok = [];
+    let first = null;
+    for (const part of parts) {
+      const it = ITEM.get(part.u), j = freeSlot(it) ?? A.addBuild(it);
+      if (j == null) { full.push(it.f); continue; }
+      install(r.p, part, j); if (!part.l && parts.length === 1) A.editSlots(it).names[j] = '';
+      ok.push(`${it.f} → ${A.buildLabel(A.slotState(it), j)}`); first ||= [it, j];
+    }
+    S.save();
+    if (first) A.show(...first);
+    const msg = [...(parts.length > 1 && ok.length ? ['Builds ajoutés :', ...ok] : []), ...lossMsg(r),
+      ...(full.length ? [`Déjà ${A.MAX_BUILDS} builds enregistrés (maximum), non ajouté : ${full.join(', ')}.`] : [])];
+    if (msg.length) WF.dialog.alert(msg.join('\n'), { title });
+    return !!first;
+  }
+  // Champ à droite de la barre des catégories (redessinée par renderCats, qui le remet en place)
+  const box = document.createElement('form');
+  box.className = 'bd-code';
+  box.innerHTML = '<input class="rep-input" placeholder="Code d\'un build (WFP1-…)" spellcheck="false" autocomplete="off" aria-label="Code d\'un build" title="Colle un code reçu : le build s\'ajoute dans un emplacement libre, rien n\'est remplacé"><button class="bd-bslot">Ajouter</button>';
+  box.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const i = box.querySelector('input');
+    if (!i.value.trim()) return i.focus();
+    if (await addFromCode(i.value)) i.value = '';
+  });
+  A.codeBox = box;
+  document.querySelector('#bd-cats').append(box);
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-bshare]'); if (b && A.current()) shareBuild(A.current(), b); });
 
   // Presets d'un fichier (import.js) : ajoutés ; identique = ignoré, même identifiant mais contenu différent = nouveau preset
   function importAll(src) {
