@@ -1478,9 +1478,11 @@ function computeStats(it, b, aim = false, atk = '') {
     const c = coOf(it, a);
     const after = boom && a.fall.r != null ? [['Diminution', a.fall.r * 100, a.fall.r * 100, '%', true]] : [];
     after.push(["Surcharge d'État", 0, coText(c), 'txt', false, CO_TIP]);
-    if (co.pct && coN && c.m !== 'none')
-      after.push([`Total avec ${coN} statut${coN > 1 ? 's' : ''}`, d.total, coTotal(d, c, co, coN, sum), 1]);
-    sections.push({ title, rows, dmg: d, after });
+    // coRow(n) : la même ligne pour un autre nombre de statuts (fenêtre « Comparer »)
+    const coRow = (n) =>
+      c.m === 'none' ? null : [`Dégâts totaux avec ${n} statut${n > 1 ? 's' : ''}`, d.total, coTotal(d, c, co, n, sum), 1];
+    if (co.pct && coN && c.m !== 'none') after.push(coRow(coN));
+    sections.push({ title, rows, dmg: d, after, coRow });
     if (sections.length >= (cb ? 8 : 7)) break; // « Combo » en plus pour les mêlées
   }
   sections.arcs = arcExtra;
@@ -2735,7 +2737,14 @@ function compareHtml(it) {
   const sa = computeStats(it, A) || [],
     sb = computeStats(it, Bb) || [];
   // Lignes rapprochées par titre de section puis par libellé (une section ou une ligne peut n'exister que d'un côté)
-  const rowsOf = (sec) => [...sec.rows, ...(sec.dmg ? [['Dégâts totaux', 0, sec.dmg.total, 1]] : []), ...(sec.after || [])];
+  // Le nombre de statuts est réglé build par build : la ligne « avec n statuts » de l'un est calculée aussi pour l'autre
+  const coNs = [...new Set([sa.co, sb.co].filter((c) => c?.pct && c.n).map((c) => c.n))].sort((a, b) => a - b);
+  const rowsOf = (sec) => [
+    ...sec.rows,
+    ...(sec.dmg ? [['Dégâts totaux', 0, sec.dmg.total, 1]] : []),
+    ...(sec.after || []),
+    ...coNs.map((n) => sec.coRow?.(n)).filter(Boolean),
+  ];
   const titles = [...new Set([...sa, ...sb].map((x) => x.title))];
   const pick = (list, t) => list.find((x) => x.title === t);
   let shown = 0;
@@ -2765,7 +2774,9 @@ function compareHtml(it) {
             cls = vb > va !== low ? 'up' : 'down';
             gap = Math.abs(va) > 1e-9 ? pctTxt((vb / va - 1) * 100) : (vb > va ? '+' : '−') + f(Math.abs(vb - va), d);
           }
-          return `<tr class="${same ? 'same' : cls}"><td>${l}</td><td>${va == null ? '—' : f(va, d)}</td><td>${vb == null ? '—' : f(vb, d)}</td><td>${gap}</td></tr>`;
+          // Meilleure valeur de la ligne encadrée (rien à égalité)
+          const val = (v, best) => (v == null ? '—' : best ? `<span class="bd-cmp-best">${f(v, d)}</span>` : f(v, d));
+          return `<tr class="${same ? 'same' : cls}"><td>${l}</td><td>${val(va, cls === 'down')}</td><td>${val(vb, cls === 'up')}</td><td>${gap}</td></tr>`;
         })
         .join('');
       if (!lines) return '';
@@ -2804,13 +2815,15 @@ function compareHtml(it) {
       .join('');
   return `<div class="bd-cmp" role="dialog" aria-modal="true">
       <div class="bd-cmp-head"><b>Comparer</b> <span class="muted">${esc(it.f)}</span>
+        <label class="bd-cmp-diff"><input type="checkbox" data-cmp-diff ${cmp.diff ? 'checked' : ''}> Différences seulement</label>
+        <button class="task-btn" data-cmp-close title="Fermer (Échap)">Fermer</button></div>
+      <div class="bd-cmp-pick">
         <select class="rep-input" data-cmp="a">${opt(cmp.a)}</select>
         <button class="task-btn" data-cmp-swap title="Inverser A et B">⇄</button>
         <select class="rep-input" data-cmp="b">${opt(cmp.b)}</select>
-        <label class="bd-cmp-diff"><input type="checkbox" data-cmp-diff ${cmp.diff ? 'checked' : ''}> Différences seulement</label>
-        <button class="task-btn" data-cmp-close title="Fermer (Échap)">Fermer</button></div>
+      </div>
       <div class="bd-cmp-scroll"><table class="bd-cmp-t">
-        <thead><tr><th></th><th>A · ${esc(buildLabel(st, cmp.a))}</th><th>B · ${esc(buildLabel(st, cmp.b))}</th><th>Écart de B</th></tr></thead>
+        <thead><tr><th></th><th>A · ${esc(buildLabel(st, cmp.a))}</th><th>B · ${esc(buildLabel(st, cmp.b))}</th><th>En passant à<br>${esc(buildLabel(st, cmp.b))}</th></tr></thead>
         <tbody>${body || `<tr><td colspan="4" class="muted">${shown ? '' : 'Aucune différence dans les statistiques.'}</td></tr>`}
         <tr class="bd-cmp-sec"><td colspan="4">Équipement</td></tr>
         ${line('Capacité restante', String(ca.left) + ' / ' + ca.total, String(cb.left) + ' / ' + cb.total)}
@@ -2820,7 +2833,7 @@ function compareHtml(it) {
         <tr${only(ma, mb).length + only(mb, ma).length ? '' : ' class="same"'}><td>Mods différents</td><td>${only(ma, mb).join('<br>') || '—'}</td><td>${only(mb, ma).join('<br>') || '—'}</td><td></td></tr>
         ${rank.length ? `<tr><td>Rangs différents</td><td colspan="2">${rank.join('<br>')}</td><td></td></tr>` : ''}
         </tbody></table></div>
-      <p class="muted small bd-cmp-note">Vert : B fait mieux que A ; rouge : moins bien. Mêmes réglages que dans chaque build (arcanes ⚡, mods conditionnels, statuts sur la cible).</p></div>`;
+      <p class="muted small bd-cmp-note">Dernière colonne : ce qui change en passant de « ${esc(buildLabel(st, cmp.a))} » à « ${esc(buildLabel(st, cmp.b))} ». Vert : c'est mieux ; rouge : c'est moins bien. Encadré : la meilleure valeur de la ligne. Mêmes réglages que dans chaque build (arcanes ⚡, mods conditionnels, statuts sur la cible).</p></div>`;
 }
 function openCompare() {
   const it = current();
