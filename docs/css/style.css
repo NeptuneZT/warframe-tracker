@@ -653,6 +653,10 @@ img.broken { visibility: hidden; }
 .tip-row { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; font-size: .9rem; }
 .tip-row span { color: #c9cede; }
 .tip-row b { font-weight: 600; white-space: nowrap; }
+/* Bulle du nombre de Forma */
+.tip-pol span { display: flex; align-items: center; gap: 8px; }
+.tip-pol .pol { width: 18px; height: 18px; flex: none; color: var(--gold); }
+.tip-forma-note { margin: 10px 0 0; }
 .tip-row.note span { color: var(--muted); font-style: italic; }
 .tip s { color: var(--muted); font-weight: 400; margin-right: 2px; }
 .tip em { font-style: normal; }

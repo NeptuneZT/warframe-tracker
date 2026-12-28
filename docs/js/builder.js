@@ -1721,7 +1721,7 @@ function dpsBadge(g, it = current()) {
 // « Forma auto » : polarités qui font tenir le build avec le moins de Forma.
 
 // ---------- Formatage automatique : polarités qui font tenir la configuration avec le moins de Forma ----------
-// Les polarités d'origine peuvent changer de place (comme en jeu, Aura et Exilus compris, Posture à part) ; une polarité d'origine
+// Les polarités d'origine peuvent changer de place (comme en jeu, Aura comprise ; Posture et Exilus à part : polFixed) ; une polarité d'origine
 // inutile reste sur un emplacement (le sien ou un vide de préférence) sauf si une Forma la remplace. Pas d'Omni ; Forma Umbra seulement
 // si la configuration ne tient pas sans, ou si ce build en a déjà. À égalité : le plus de polarités restées à leur place.
 // noUmb : aucune Forma Umbra (build proposé, case décochée) ; les polarités Umbra d'origine servent toujours
@@ -1736,20 +1736,22 @@ function bestFormat(it, b, noUmb = false, min = formaMin(it)) {
   };
   const cost = (x, p) => drainOf(x.m, x.r, p, x.s.kind).v;
   const can = (p, s) => p !== 'umbra' || s.kind === 'normal';
-  const swap = slots.filter((s) => s.kind !== 'stance');
+  const swap = slots.filter((s) => !polFixed(s));
   const placed = swap.map(modAt).filter(Boolean);
   const empty = swap.filter((s) => !modAt(s));
   const innate = swap.map((s) => s.pol).filter(Boolean);
   const umbHave = swap.filter((s) => polOf(b, s) === 'umbra').length - innate.filter((p) => p === 'umbra').length;
-  // Posture : polarité d'origine ou celle du mod
-  let spec = [{ f: 0, u: 0, pol: {} }];
-  for (const s of slots.filter((x) => x.kind === 'stance')) {
+  // Posture et Exilus : polarité d'origine ou celle du mod (une Forma), toutes les combinaisons
+  let spec = [{ u: 0, pol: {} }];
+  for (const s of slots.filter(polFixed)) {
     const x = modAt(s),
-      want = x && x.m.p && x.m.p !== 'universal' && x.m.p !== s.pol ? x.m.p : '';
-    spec = [
-      { f: 0, u: x ? cost(x, s.pol) : 0, pol: { [s.k]: s.pol } },
-      ...(want && want !== 'umbra' ? [{ f: 1, u: cost(x, want), pol: { [s.k]: want } }] : []),
+      p = x?.m.p === 'universal' ? s.pol || 'madurai' : x?.m.p, // mod universel : n'importe quelle polarité lui convient
+      want = p && p !== s.pol ? p : '';
+    const opts = [
+      { u: x ? cost(x, s.pol) : 0, pol: { [s.k]: s.pol } },
+      ...(want && want !== 'umbra' ? [{ u: cost(x, want), pol: { [s.k]: want } }] : []),
     ];
+    spec = spec.flatMap((a) => opts.map((o) => ({ u: a.u + o.u, pol: { ...a.pol, ...o.pol } })));
   }
   // Choix des n polarités d'origine gardées parmi celles qui restent (choix équivalents essayés une seule fois)
   const picks = (pool, n) => {
@@ -2478,6 +2480,10 @@ function rivenMod(it, rv) {
   const list = (rv.st || []).map((x) => ({ s: rivStat(it, x.k), v: x.v })).filter((x) => x.s && x.v);
   const fx = [];
   for (const { s, v } of list) if (RIV_FX[s.k]) fx.push([RIV_FX[s.k], (v * 9) / (r + 1)]);
+  // Plusieurs éléments sur un même Riven : le jeu les combine de bas en haut (wiki « Riven Mods », vu en jeu le 24/12/2026 :
+  // Glace, Électrique, Poison = Corrosif + Glace)
+  const isEl = ([k]) => ELEM_FR[k] && !PHYS.includes(k);
+  fx.splice(0, fx.length, ...fx.filter((x) => !isEl(x)), ...fx.filter(isEl).reverse());
   // Texte à chaque rang, à partir des valeurs saisies au rang r
   const s = Array.from({ length: 9 }, (_, k) => list.map((x) => rivLine(x.s, (x.v * (k + 1)) / (r + 1))).join('\n'));
   return {
@@ -2990,22 +2996,26 @@ function autoBuild1(it, o = {}) {
   const cap0 =
     it.cap * (base.potato === false ? 1 : 2) -
     (stance && base.mods[stance.k] ? drainOf(MOD.get(base.mods[stance.k].id), base.mods[stance.k].r, stance.pol, 'stance').v : 0);
-  const innatePol = free.map((s) => s.pol).filter(Boolean);
+  const innatePol = free
+    .filter((s) => !polFixed(s))
+    .map((s) => s.pol)
+    .filter(Boolean);
   const capLeft = (b) => {
     const list = free
-      .map((s) => b.mods[s.k])
-      .filter(Boolean)
-      .map((e) => {
-        const m = MOD.get(e.id),
+      .filter((s) => b.mods[s.k])
+      .map((s) => {
+        const e = b.mods[s.k],
+          m = MOD.get(e.id),
           full = m.d + e.r;
-        return { p: m.p, full, save: full - Math.ceil(full / 2) };
+        return { p: m.p, own: polFixed(s) && [s.pol].filter(Boolean), full, save: full - Math.ceil(full / 2) };
       })
       .sort((x, y) => y.save - x.save);
-    const pool = [...innatePol];
+    const shared = [...innatePol];
     let used = 0,
       f = maxF;
     for (const x of list) {
-      const j = pool.indexOf(x.p),
+      const pool = x.own || shared, // l'Exilus ne sert que de sa propre polarité
+        j = pool.indexOf(x.p),
         u = x.p !== 'umbra' ? pool.indexOf('universal') : -1;
       if (x.p === 'universal' || j >= 0 || u >= 0) {
         if (x.p !== 'universal') pool.splice(j >= 0 ? j : u, 1);
@@ -3646,15 +3656,17 @@ function capacity(it, b) {
 // formaCount : nombre de Forma à afficher (au moins ces 5 dès qu'un mod est posé)
 const formaMin = (it) => Math.max(0, Math.ceil((it.cap - 30) / 2));
 const formaCount = (it, b) => Math.max(formaSlots(it, b).size, Object.keys(b.mods || {}).length ? formaMin(it) : 0);
-// Emplacements qui ont demandé une Forma (nombre = taille). Les polarités d'origine (Aura et Exilus compris, règle de
+// Emplacements dont la polarité d'origine reste à sa place : la Posture (échange impossible en jeu, wiki Polarity) et l'Exilus
+// (il faut un adaptateur pour y toucher, que tout le monde ne pose pas : règle de l'utilisateur du 23/12/2026)
+const polFixed = (s) => s.kind === 'stance' || s.kind === 'exilus';
+// Emplacements qui ont demandé une Forma (nombre = taille). Les autres polarités d'origine (Aura comprise, règle de
 // l'utilisateur du 16/12/2026) forment un stock : retrouvées sur n'importe quel emplacement, elles ne coûtent rien. Une Forma change
 // une polarité en une autre, en ajoute une ou en retire une : nombre = le plus grand entre polarités ajoutées et polarités disparues.
-// Posture à part : le jeu ne permet pas de l'échanger (wiki Polarity).
 function formaSlots(it, b) {
   const out = new Set(),
     swap = [];
   for (const s of slotsOf(it)) {
-    if (s.kind !== 'stance') swap.push(s);
+    if (!polFixed(s)) swap.push(s);
     else if (polOf(b, s) !== s.pol) out.add(s.k);
   }
   const pool = swap.map((s) => s.pol).filter(Boolean);
@@ -4280,6 +4292,21 @@ function abilitiesHtml(it, b) {
 // ===== src/configurateur/26-panneau-principal.js =====
 // Panneau principal : nom, capacité, emplacements, arcanes, fragments.
 
+// Bulle du nombre de Forma : polarités posées, regroupées par type (slots = résultat de formaSlots, n = nombre affiché)
+function formaTip(it, b, slots, n) {
+  const count = {};
+  for (const s of slotsOf(it)) if (slots.has(s.k)) count[polOf(b, s) || ''] = (count[polOf(b, s) || ''] || 0) + 1;
+  const row = (label, v, cls = '') => `<div class="tip-row ${cls}"><span>${label}</span><b>×${v}</b></div>`;
+  const rows = Object.keys(POL)
+    .filter((p) => count[p])
+    .map((p) => row(`${polSvg(p)} ${POL[p]}`, count[p], 'tip-pol'));
+  if (count['']) rows.push(row('Polarité retirée', count['']));
+  if (n > slots.size) rows.push(row(`Au choix (obligatoires pour le rang ${it.cap})`, n - slots.size, 'note'));
+  return `<div class="tip-ab-name">${n ? `${n} Forma` : 'Aucune Forma'}</div>
+    ${rows.length ? `<div class="tip-sec">Polarités ajoutées</div>${rows.join('')}` : ''}
+    <p class="tip-ab-desc muted tip-forma-note">Déplacer une polarité d'origine ne coûte rien, sauf celle de l'Exilus, qui reste à sa place (il faut un adaptateur pour y toucher).${formaMin(it) ? ` Au moins ${formaMin(it)} Forma pour monter cette arme au rang ${it.cap}.` : ''}</p>`;
+}
+
 function renderMain() {
   const it = current();
   const box = $('#bd-main');
@@ -4356,7 +4383,7 @@ function renderMain() {
           <button class="bd-fav ${isFav(it.u) ? 'on' : ''}" data-fav="${esc(it.u)}" title="${isFav(it.u) ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${starSvg('wf-star', isFav(it.u))}</button>
           ${img(P.item(it.img), 'bd-title-img')}
           <div><h2>${esc(it.f)}</h2>${it.f !== it.n ? `<span class="muted small">${esc(it.n)}</span>` : ''}${linksHtml(it)}</div>
-          <div class="bd-forma ${forma ? '' : 'none'}" title="Forma utilisés : polarités ajoutées, changées ou retirées. Déplacer une polarité d'origine (Aura et Exilus compris) ne coûte rien.${formaMin(it) ? `\nAu moins ${formaMin(it)} : obligatoires pour monter cette arme au rang ${it.cap}.` : ''}">${FORMA}<strong>${forma}</strong></div>
+          <div class="bd-forma ${forma ? '' : 'none'}" data-tip-html="${esc(formaTip(it, b, ctx.forma, forma))}">${FORMA}<strong>${forma}</strong></div>
           ${buildsHtml(it)}
         </div>
         <div></div>
@@ -4674,8 +4701,9 @@ function place(m, slotKey) {
 // Après l'échange de deux mods : les polarités suivent les mods (demande de l'utilisateur, 22/12/2026 : ranger comme en jeu), sauf si les
 // laisser en place coûte moins de capacité (deux mods mal placés que l'échange remet sur leur polarité).
 // Une polarité ne va jamais sur un emplacement qui n'en a pas (sa demande) : dans ce cas elles restent en place.
-// Le nombre de Forma ne change pas. Rien si le jeu refuse la polarité à l'arrivée (Umbra sur l'Exilus).
+// Le nombre de Forma ne change pas. Rien pour l'Exilus (polFixed : sa polarité reste à sa place) ni si le jeu refuse la polarité à l'arrivée (Umbra).
 function swapPol(it, b, s1, s2) {
+  if (polFixed(s1) || polFixed(s2)) return;
   const p1 = polOf(b, s1),
     p2 = polOf(b, s2);
   if (!p1 || !p2 || p1 === p2 || polBad(it, s1, p2) || polBad(it, s2, p1)) return;
