@@ -4656,6 +4656,11 @@ function fitJobs(it, gains) {
   };
   if (todo.length) setTimeout(step, 0);
 }
+// Recherche d'un dégât combiné, comme en jeu : « viral » (ou « vira ») sort aussi les mods Glace et Poison. Demande de l'utilisateur, 30/12/2026
+const COMBO_NAMES = Object.keys(COMPOSE).map((k) => [k, [k, ELEM_FR[k], ...(k === 'blast' ? ['Explosif'] : [])].map(norm)]);
+const comboSearch = (it, q) =>
+  isFrame(it) ? null : COMBO_NAMES.find(([, l]) => l.some((n) => n === q || (q.length > 3 && n.startsWith(q))))?.[0] || null;
+const givesDmg = (m, types) => [...(m.fx || []), ...(COND[m.n] || [])].some(([k, v]) => v > 0 && types.includes(k));
 function renderMods() {
   const it = current();
   const box = $('#bd-mod-list');
@@ -4669,7 +4674,9 @@ function renderMods() {
   const cnt = setCounts(b);
   box.classList.toggle('full', modFull);
   const tslot = target && slotsOf(it).find((s) => s.k === target);
-  const q = norm(modQ).trim();
+  const q = norm(modQ).trim(),
+    combo = comboSearch(it, q),
+    parts = combo && COMPOSE[combo];
   if (augPick && augPick.item !== it.u) augPick = null;
   // Ensemble choisi, seulement s'il a des mods pour cet équipement (sinon le choix est ignoré, pas effacé)
   const setf = ui.setf && SETS[ui.setf] && B.mods.some((m) => m.set === ui.setf && anyFit(it, m)) ? ui.setf : '';
@@ -4680,7 +4687,7 @@ function renderMods() {
       (!ui.kindf || (ui.kindf === 'exilus' ? m.x : isAura(m))) &&
       (!ui.polf || m.p === ui.polf) &&
       !(ui.polf && !ui.kindf && isAura(m)) &&
-      (!q || m.q.includes(q)) &&
+      (!q || m.q.includes(q) || (parts && givesDmg(m, parts))) &&
       (!setf || m.set === setf) &&
       (!augPick || augPick.u.has(m.u)),
   );
@@ -4688,7 +4695,7 @@ function renderMods() {
   else if (ui.sort === 'rarity') list.sort((a, b2) => RAR[a.r] - RAR[b2.r] || a.f.localeCompare(b2.f, 'fr'));
   $('#bd-mod-count').innerHTML = augPick
     ? `${list.length} augment${list.length > 1 ? 's' : ''} de ${esc(augPick.label)} <button class="bd-aug-clear" data-aug-clear title="Afficher tous les mods">×</button>`
-    : `${list.length} mod${list.length > 1 ? 's' : ''}${setf ? ` de l'ensemble ${esc(SETS[setf].f)} <button class="bd-aug-clear" data-set-clear title="Afficher tous les mods">×</button>` : ''}${tslot ? ` pour l'emplacement ${esc(tslot.label || 'choisi')}` : ''}` +
+    : `${list.length} mod${list.length > 1 ? 's' : ''}${combo ? ` · ${ELEM_FR[combo]} = ${parts.map((k) => ELEM_FR[k]).join(' + ')}` : ''}${setf ? ` de l'ensemble ${esc(SETS[setf].f)} <button class="bd-aug-clear" data-set-clear title="Afficher tous les mods">×</button>` : ''}${tslot ? ` pour l'emplacement ${esc(tslot.label || 'choisi')}` : ''}` +
       // Pièces de l'ensemble qui se posent sur un autre équipement (compagnon, arme…)
       (() => {
         const o = setf ? B.mods.filter((m) => m.set === setf && !anyFit(it, m)) : [];
