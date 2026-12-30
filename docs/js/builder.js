@@ -624,6 +624,7 @@ const TRIG = {
   ], // × 40
   'Primary Crux': [['sc', 300]], // 30 % × 10
   'Primary Bulwark': [['dmg', 500]], // +1 % par point d'Armure au-delà de 1 000 (Armure ≥ 1 500)
+  'Primary Compression': [['comp', 100]], // en visant, par mètre de rayon perdu (04b-compression.js)
   'Fractalized Reset': [['rl', 240]],
   'Shotgun Vendetta': [
     ['ms', 180],
@@ -691,7 +692,8 @@ const ARC_NEED = {
       .join(', ') || null,
 };
 // Pile ou face : les arch-guns peuvent la porter, mais elle ne s'y déclenche jamais (wiki « Shotgun Chipflip »)
-const trigFx = (a, it) => (rulesOf(it).arcaneNoEffect?.includes(a.n) ? undefined : TRIG[a.n]);
+const trigFx = (a, it) =>
+  rulesOf(it).arcaneNoEffect?.includes(a.n) || (a.n === 'Primary Compression' && !hasComp(it)) ? undefined : TRIG[a.n];
 const arcNeedOk = (a, it, b) => !ARC_NEED[a.n] || !it || !!ARC_NEED[a.n](it, b);
 const TRIG_LBL = {
   str: 'Puissance',
@@ -711,7 +713,11 @@ const TRIG_LBL = {
 const trigFmt = (fx) =>
   fx
     .map(([k, v]) =>
-      k === 'effLock' ? `Efficacité fixée à ${fnum(v)} %` : `+${fnum(v)}${k === 'ar' || k === 'hp' ? '' : ' %'} ${TRIG_LBL[k]}`,
+      k === 'effLock'
+        ? `Efficacité fixée à ${fnum(v)} %`
+        : k === 'comp'
+          ? `en visant, +${fnum(v)} % Dégâts et +${fnum(COMP_AE)} % Efficacité des Munitions par mètre de rayon perdu`
+          : `+${fnum(v)}${k === 'ar' || k === 'hp' ? '' : ' %'} ${TRIG_LBL[k]}`,
     )
     .join(', ');
 // Arcanes déclenchées activées du build : { sum: {clé: total}, extra: [[nom, texte]] }
@@ -822,6 +828,111 @@ function weaponArcanes(it, b, sum) {
   return extra;
 }
 
+// ===== src/configurateur/04b-compression.js =====
+// Compression Principale : en visant, l'explosion perd 80 % de son rayon ; chaque mètre perdu donne des Dégâts et de l'Efficacité des Munitions.
+
+// ---------- Compression Principale (wiki « Primary Compression », lu le 30/12/2026) ----------
+// Vérifié en jeu par l'utilisateur (Kuva Ogris, 30/12/2026) : rien sans viser ; en visant, le bonus vaut pour l'explosion ET l'impact.
+// Le rayon perdu se compte sur le rayon moddé (Tempête de Feu). Bonus multiplicatif, sauf `add` (additif avec Dentelure).
+// Une ligne par famille : armes, puis [attaques concernées, explosion qui donne le rayon, options].
+// Options : add ; keep = rayon affiché non réduit ; r = rayon absent des données ; fix = rayon fixe (+3 m de Retour rapide volatil) ignoré.
+// Arme absente de la liste = effet non calculé : sans effet d'après le wiki (Enkaus, Ignis, Glaxion Vandal, Cernos Mutaliste), boguée (Bubonico,
+// Shedu, Trumna), règle particulière (Simulor, Vectis, Battacor), explosion sans section à elle (Quanta Mutaliste) ou arch-gun (le wiki se contredit).
+const COMP_KEEP = 0.2; // part du rayon gardée
+const COMP_AE = 5.5; // Efficacité des Munitions par mètre perdu (%)
+const AE_MAX = 75; // plafond de l'Efficacité des Munitions (%)
+const COMP_RULES = [
+  ['Acceltra, Acceltra Prime, Ogris, Kuva Ogris, Tenet Envoy', [/^Rocket|^Grenade/, 'Rocket Explosion']],
+  ['Tonkor, Kuva Tonkor', [/^Grenade/, 'Grenade Explosion']],
+  ['Penta, Carmine Penta, Secura Penta', [/^Grenade/, 'Grenade Detonation']],
+  ['Zarr, Kuva Zarr', [/^Cannon Mode (Projectile|Explosion)$/, 'Cannon Mode Explosion']],
+  ['Kuva Bramma', [/^(Charged Shot|Radial Attack)$/, 'Radial Attack']],
+  ['Lenz, Prisma Lenz', [/./, 'Bubble Collapse']],
+  ['Kuva Chakkhurr', [/./, 'Explosion']],
+  ['Komorex', [/./, '3.5x Zoom Radial Attack']],
+  ['Zhuge Prime', [/^Arrow/, 'Arrow Explosion']],
+  ['Afentis, Afentis Prime', [/^(Semi|Radial Attack)$/, 'Radial Attack']],
+  ['Basmu', [/^(Auto|Radial Attack)$/, 'Radial Attack']],
+  ['Panthera', [/^Normal Attack$/, '', { r: 1.6 }]],
+  ['Panthera Prime', [/^(Normal|Radial) Attack$/, 'Radial Attack']],
+  ['Astilla, Astilla Prime', [/./, 'Glass Explosion']],
+  ['Sporothrix, Coda Sporothrix', [/./, 'AoE', { fix: true }]],
+  ['Torid', [/^(Grenade Impact|Poison Cloud)$/, 'Poison Cloud', { keep: true }]],
+  ['Evensong', [/^Charged/, 'Charged Radial Attack']],
+  ['Proboscis Cernos', [/^Charged Shot/, 'Charged Shot Explosion']],
+  ['Miter', [/^Charged Shot$/, '', { r: 0.2 }], [/^Incarnon/, 'Incarnon Form Radial Attack']],
+  ['Ferrox, Tenet Ferrox', [/^(Charged Shot|Radial Attack)$/, 'Radial Attack', { add: true }]],
+  ['Opticor, Opticor Vandal', [/^Charged/, 'Charged Shot AoE', { add: true }], [/^Quick/, 'Quick Shot AoE', { add: true }]],
+  ['Javlok', [/^Projectile/, 'Projectile Explosion'], [/^Spear/, 'Spear Throw Explosion']],
+  ['Scourge', [/^(Projectile Impact|Explosion)$/, 'Explosion'], [/^Spear/, 'Spear Throw Explosion']],
+  ['Scourge Prime', [/^(Projectile Impact|Explosion)$/, 'Explosion'], [/^Spear/, 'Spear Explosion']],
+  // Tirs secondaires
+  ['Aeolak', [/^Alt-Fire/, 'Alt-Fire Explosion']],
+  ['Alternox, Alternox Prime', [/Contact|Explosion/, 'Alt-Fire Explosion'], [/Damage over Time/, 'Alt-Fire Explosion', { keep: true }]],
+  ['Ambassador', [/^Charge/, 'Charged AoE', { add: true, keep: true }]],
+  ['Cedo, Cedo Prime', [/Glaive/, 'Glaive Radial Attack']],
+  ['Corinth, Corinth Prime', [/^Air Burst/, 'Air Burst Explosion']],
+  ['Phantasma, Phantasma Prime', [/^Plasma Bomb/, 'Plasma Bomb Explosion']],
+  [
+    'Quanta, Quanta Vandal, Tenet Quanta',
+    [/^Cube (Explosion|\(direct)/, 'Cube Explosion'],
+    [/shot by player/, 'Cube Explosion', { keep: true }],
+  ],
+  ['Stahlta', [/^Alt-Fire/, 'Alt-Fire AoE']],
+  ['Tenet Tetra', [/^Grenade/, 'Grenade AoE']],
+  // Formes Incarnon
+  ['Braton, Braton Prime, Braton Vandal, Mk1-Braton', [/^Incarnon/, 'Incarnon Form AoE', { add: true }]],
+  ['Burston, Burston Prime', [/^Incarnon/, 'Incarnon Form Radial Attack', { add: true }]],
+  [
+    'Gorgon, Gorgon Wraith, Prisma Gorgon, Latron, Latron Prime, Latron Wraith, Strun, Strun Prime, Strun Wraith, Mk1-Strun',
+    [/^Incarnon/, 'Incarnon Form AoE'],
+  ],
+];
+const COMP = new Map(COMP_RULES.flatMap(([names, ...rules]) => names.split(', ').map((n) => [n, rules])));
+const hasComp = (it) => COMP.has(it?.n);
+
+// Effet sur une attaque : { k multiplicateur des dégâts, add : bonus additif, ae, keep }, ou null.
+// sum.comp = Dégâts par mètre perdu (%), posé par l'arcane déclenchée (⚡ = en visant) ; atks = attaques de l'arme, évolutions comprises.
+function compOf(it, a, atks, sum) {
+  if (!sum.comp) return null;
+  const rule = COMP.get(it.n)?.find(([re]) => re.test(a.n));
+  if (!rule) return null;
+  const [, boom, opt = {}] = rule,
+    r0 = opt.r ?? atks.find((x) => x.n === boom)?.fall?.e;
+  if (!r0) return null;
+  const r = Math.max(0, r0 * Math.max(0, 1 + (sum.radp || 0) / 100) + (opt.fix ? 0 : sum.radf || 0)),
+    lost = r * (1 - COMP_KEEP),
+    bonus = (lost * sum.comp) / 100,
+    dmg = Math.max(0, 1 + (sum.dmg || 0) / 100);
+  return {
+    k: opt.add ? (dmg ? 1 + bonus / dmg : 1) : 1 + bonus,
+    add: !!opt.add,
+    bonus: bonus * 100,
+    ae: Math.min(AE_MAX, lost * COMP_AE),
+    keep: !!opt.keep,
+  };
+}
+// Dégâts d'une attaque, Compression comprise
+function hitDamage(a, c, sum, elems, pg) {
+  if (!c) return attackDamage(a.dmg, sum, elems, pg);
+  const d = attackDamage(Object.fromEntries(Object.entries(a.dmg).map(([t, v]) => [t, v * c.k])), sum, elems, pg);
+  if (c.add) d.kAdd = c.k; // la Surcharge d'État s'ajoute à côté du bonus additif, elle n'est pas multipliée (coTotal)
+  return d;
+}
+// Pourquoi l'arcane n'a pas de % dans la liste (fenêtre des arcanes)
+const COMP_NULLE = /^(Enkaus|Ignis|Ignis Wraith|Glaxion Vandal|Mutalist Cernos)$/;
+const COMP_BUG = /^(Bubonico|Coda Bubonico|Shedu|Trumna|Trumna Prime)$/;
+const compWhy = (it) =>
+  hasComp(it)
+    ? "Pas d'effet sur le tir principal : compté sur l'autre tir (secondaire ou Forme Incarnon), visible dans la colonne des stats une fois l'arcane activée (⚡)."
+    : COMP_NULLE.test(it.n)
+      ? 'Sans effet sur cette arme (wiki).'
+      : COMP_BUG.test(it.n)
+        ? 'Boguée sur cette arme (wiki) : non calculée.'
+        : it.bs?.atk?.some((a) => RADIAL_RE.test(a.n))
+          ? 'Non calculée sur cette arme.'
+          : "Cette arme n'a pas d'explosion : sans effet.";
+
 // ===== src/configurateur/05-surcharge-etat.js =====
 // Bonus « par statut sur la cible » (Surcharge d'État, mods galvanisés).
 
@@ -890,7 +1001,7 @@ function coTotal(d, c, co, n, sum) {
   if (c.m === 'none' || !co.pct || !n) return d.total;
   const x = ((co.pct / 100) * n * c.p) / 100;
   if (c.m === 'mul') return d.total * (1 + x);
-  return d.unit * Math.max(0, 1 + (sum.dmg || 0) / 100 + x);
+  return d.unit * Math.max(0, 1 + (sum.dmg || 0) / 100 + x / (d.kAdd || 1));
 }
 
 // ===== src/configurateur/05b-combo.js =====
@@ -1094,7 +1205,11 @@ function computeStats(it, b, aim = false, atk = '') {
   const main = mainAtk(atks);
   const o = main._o;
   const pg = pgOf(it, b);
-  const md = attackDamage(main.dmg, sum, elems, pg);
+  // Compression Principale : effet par attaque ; hit(a) = dégâts de l'attaque, cet effet compris
+  const compA = (a) => compOf(it, a, atks, sum),
+    hit = (a) => hitDamage(a, compA(a), sum, elems, pg),
+    magAe = (a) => 1 / (1 - (compA(a)?.ae || 0) / 100); // coups par chargeur en plus (Efficacité des Munitions)
+  const md = hit(main);
   const base0 = Object.values(o.dmg).reduce((s, v) => s + v, 0);
   const ratio = base0 ? md.total / base0 : 1;
   // Chances finales : base × mods + bonus fixe après les mods (évolutions Incarnon)
@@ -1381,8 +1496,8 @@ function computeStats(it, b, aim = false, atk = '') {
     if (bs.mag && fr > 0) {
       // Arcs : le rechargement est déjà dans la cadence
       const sus = (bb, m, f, r0) => (bow || (ct && ch.r) ? bb : (bb * (m / f)) / (m / f + r0));
-      sections.dps.main = sus(b1, mag, fr, rl);
-      rows.push(['DPS avec rechargement', sus(b0, bs.mag, f0, bs.rl), sus(b1, mag, fr, rl), 0]);
+      sections.dps.main = sus(b1, mag * magAe(main), fr, rl);
+      rows.push(['DPS avec rechargement', sus(b0, bs.mag, f0, bs.rl), sus(b1, mag * magAe(main), fr, rl), 0]);
       rows.push(...statusRows(sus(b0, bs.mag, f0, bs.rl), sections.dps.main));
     } else rows.push(...statusRows(b0, b1));
     sections.push({ title: 'Arme', rows });
@@ -1390,7 +1505,7 @@ function computeStats(it, b, aim = false, atk = '') {
 
   const ra = atk && atks.find((x) => x.n === atk);
   if (ra) {
-    const dr = attackDamage(ra.dmg, sum, elems, pg),
+    const dr = hit(ra),
       c = coOf(it, ra),
       tot = coTotal(dr, c, co, coN, sum);
     let v = tot * (1 + ccOf(ra) * (cdOf(ra) - 1)); // dégâts moyens d'une explosion (mêlée : on s'arrête là)
@@ -1402,7 +1517,7 @@ function computeStats(it, b, aim = false, atk = '') {
       const c1 = chOf(it),
         charged = c1?.t[ra.n] > 0;
       if (own && bs.mag && f > 0 && !(charged && (c1.r || isBowCycle(it, ra)))) {
-        const t = Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))) / f;
+        const t = (Math.max(1, Math.round((bs.mag + bMag) * pc('mag'))) * magAe(ra)) / f;
         v *= t / (t + bs.rl / pc('rl'));
       }
       const one = tot * (1 + ccOf(ra) * (cdOf(ra) - 1));
@@ -1433,7 +1548,7 @@ function computeStats(it, b, aim = false, atk = '') {
     const title = attackTitle(a, a === main);
     if (seen.has(title)) continue;
     seen.add(title);
-    const d = attackDamage(a.dmg, sum, elems, pg);
+    const d = hit(a);
     const rows = critRows(a, d);
     // Forme Incarnon : sa cadence, ses plombs (wiki, WF.EXTRA.inc) et son DPS, explosion du même tir comprise
     if (!melee && incDirect(a)) {
@@ -1443,7 +1558,7 @@ function computeStats(it, b, aim = false, atk = '') {
         i1 = 0,
         aoe = false;
       for (const x of atks.filter((y) => same.has(y.n))) {
-        const dx = attackDamage(x.dmg, sum, elems, pg);
+        const dx = hit(x);
         i0 += Object.values(x._o.dmg).reduce((p, v) => p + v, 0) * ms0(x) * (1 + x._o.cc * (x._o.cd - 1)) * shotRate(it, x, x._o.spd);
         i1 +=
           coTotal(dx, coOf(it, x), co, coN, sum) *
@@ -1473,7 +1588,15 @@ function computeStats(it, b, aim = false, atk = '') {
     }
     // Rayon d'explosion : % (Tempête de Feu, Fulmination) puis mètres fixes (Retour rapide volatil +3)
     const boom = a.fall && !incDirect(a) && (a === main || !shotName(a));
-    if (boom) rows.push(['Portée', a.fall.e, a.fall.e * pc('radp') + (sum.radf || 0), 'm']);
+    const comp = compA(a);
+    if (boom)
+      rows.push([
+        'Portée',
+        a.fall.e,
+        (a.fall.e * pc('radp') + (sum.radf || 0)) * (comp && !comp.keep && RADIAL_RE.test(a.n) ? COMP_KEEP : 1),
+        'm',
+      ]);
+    if (comp) rows.push(['Efficacité des munitions', 0, comp.ae, '%']);
     // Surcharge d'État : comportement de l'attaque, puis total avec les statuts choisis
     const c = coOf(it, a);
     const after = boom && a.fall.r != null ? [['Diminution', a.fall.r * 100, a.fall.r * 100, '%', true]] : [];
@@ -4782,7 +4905,9 @@ function arcList(q, idx = popCtx?.idx ?? 0) {
   if (gains.size) list.sort((a, c) => (g(a) == null) - (g(c) == null) || (g(c) ?? 0) - (g(a) ?? 0) || a.f.localeCompare(c.f, 'fr'));
   const why = (a) =>
     g(a) == null
-      ? ''
+      ? a.n === 'Primary Compression'
+        ? `<div class="tip-arc-txt"><br>${esc(compWhy(it))}</div>`
+        : ''
       : `<div class="tip-arc-txt"><br>${GOALS[goalOf(it)].l} : ${pctTxt(g(a))} par rapport au build sans arcane${trigFx(a, it) ? `, effet déclenché au maximum (${esc(trigFmt(trigFx(a, it)))})` : ''}</div>`;
   return (
     list
